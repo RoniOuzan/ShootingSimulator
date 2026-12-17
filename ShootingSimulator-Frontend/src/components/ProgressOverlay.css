@@ -1,81 +1,88 @@
 .progress-overlay {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(5, 5, 7, 0.85);
+  inset: 0;
+  min-height: 320px;
   display: flex;
-  flex-direction: column;
   justify-content: center;
-  align-items: center;
-  z-index: 100;
-  backdrop-filter: blur(4px);
+  align-items: flex-start;
+  padding-top: min(22vh, 200px);
+  background: rgba(11, 11, 10, 0.78);
+  backdrop-filter: blur(3px);
+  border-radius: var(--radius-lg);
+  z-index: 40;
+  animation: overlay-in var(--dur-med) ease;
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .progress-content {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  width: 240px; /* Give it a fixed width so the stats spread out nicely */
+  gap: 10px;
+  width: 280px;
+  padding: 18px 20px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  animation: card-in var(--dur-slow) var(--ease-out);
 }
 
-.progress-spinner {
-  width: 50px;
-  height: 50px;
-  border: 3px solid var(--accent-team-faint);
-  border-top: 3px solid var(--accent-team);
-  border-radius: 50%;
-  animation: spin 0.8s cubic-bezier(0.68, -0.55, 0.265, 1.55) infinite;
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
 }
 
 .progress-message {
-  color: var(--accent-team);
-  font-weight: 600;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  font-size: 0.9rem;
   margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .progress-bar-container {
-  width: 100%; /* Stretch to parent */
-  height: 8px;
-  background: var(--bg-input);
+  position: relative;
+  height: 4px;
+  background: var(--bg-hover);
   border-radius: var(--radius-pill);
   overflow: hidden;
 }
 
 .progress-bar {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent-team), var(--accent-team-darker));
-  transition: width 0.3s ease;
+  width: 100%;
+  background: var(--accent-team);
+  border-radius: inherit;
+  transform-origin: left center;
+  transition: transform 300ms var(--ease-out);
 }
 
-/* --- New Layout for Stats --- */
+/* Before the first progress packet, show motion instead of an empty bar */
+.progress-bar-container.indeterminate .progress-bar {
+  width: 30%;
+  transform: none !important;
+  animation: sweep 1.1s var(--ease-in-out) infinite;
+}
+
 .progress-stats {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  width: 100%;
-  margin-top: -8px; /* Pull it slightly closer to the progress bar */
+  align-items: baseline;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
 }
 
 .progress-percentage {
   color: var(--text-primary);
-  font-family: monospace;
-  font-size: 1rem;
-  font-weight: 700;
 }
 
 .progress-eta {
-  color: #aaa;
-  font-family: monospace;
-  font-size: 0.85rem;
-}
-
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+  color: var(--text-tertiary);
 }

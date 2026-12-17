@@ -230,10 +230,10 @@ export function TrajectoryCanvas({
     if (!ctx) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "#111115";
+    ctx.fillStyle = "#121211";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.strokeStyle = "#2a2a35";
+    ctx.strokeStyle = "rgba(255, 252, 235, 0.07)";
     ctx.lineWidth = 1;
 
     // Draw Grid

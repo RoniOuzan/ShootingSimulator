@@ -9,6 +9,8 @@ import type {
 import ControlSlider from "./ControlSlider";
 import "./SharedConfigSidebar.css";
 import ObstacleManagingModel from "./ObstacleManagingModel";
+import Section from "./Section";
+import { Close, Edit, PanelLeft, Reset } from "./Icons";
 
 interface Props {
   config: SharedConfig;
@@ -66,13 +68,31 @@ const PRESETS: Record<
   },
 };
 
-const SHAPE_OPTIONS: { value: ProjectileShape; label: string; icon: string }[] = [
-  { value: "BALL", label: "Ball", icon: "⚽" },
-  { value: "RING", label: "Ring", icon: "⭕" },
-  { value: "DISK", label: "Disk", icon: "💿" },
-  { value: "FRISBEE", label: "Frisbee", icon: "🛸" },
-  { value: "FOOTBALL", label: "Football", icon: "🏈" },
+const SHAPE_OPTIONS: { value: ProjectileShape; label: string }[] = [
+  { value: "BALL", label: "Ball" },
+  { value: "RING", label: "Ring" },
+  { value: "DISK", label: "Disk" },
+  { value: "FRISBEE", label: "Frisbee" },
+  { value: "FOOTBALL", label: "Football" },
 ];
+
+const RESOLUTIONS: { value: ResolutionMode; label: string; description: string }[] = [
+  { value: "FAST", label: "Fast", description: "Coarse time step and loose search tolerances. Good for dragging things around." },
+  { value: "BALANCED", label: "Balanced", description: "Recommended. Accurate enough for tuning at interactive speed." },
+  { value: "ACCURATE", label: "Accurate", description: "Fine time step for final numbers. Noticeably slower on sweeps." },
+  { value: "ORBIT", label: "Orbit", description: "Extreme precision. Very slow; avoid for surface maps." },
+];
+
+const COST_PRESETS: { value: CostPreset; label: string }[] = [
+  { value: "BALANCED", label: "Balanced" },
+  { value: "ROBUST", label: "Robust" },
+  { value: "SWISH", label: "Swish" },
+  { value: "FAST_ARRIVAL", label: "Fast arrival" },
+  { value: "SLOW_SHOT", label: "Slow shot" },
+  { value: "CUSTOM", label: "Custom" },
+];
+
+const fmt = (v: number, digits = 2) => v.toFixed(digits).replace(/\.?0+$/, "");
 
 export default function SharedConfigSidebar({
   config,
@@ -91,16 +111,6 @@ export default function SharedConfigSidebar({
   } = config;
 
   const [isEditorOpen, setIsEditorOpen] = useState(false);
-
-  const RES_DESCRIPTIONS: Record<ResolutionMode, string> = {
-    FAST: "Highest performance. Uses standard curve estimation to save calculation time.",
-    BALANCED:
-      "Good balance of computing time and mathematical precision. (Recommended)",
-    ACCURATE:
-      "High detail for exact trajectory mapping. Takes slightly more time to compute.",
-    ORBIT:
-      "Extreme temporal precision for complex motion. Heaviest on engine performance.",
-  };
 
   const handlePresetChange = (preset: CostPreset) => {
     if (preset === "CUSTOM") {
@@ -129,6 +139,9 @@ export default function SharedConfigSidebar({
   };
 
   const isCustom = cost.preset === "CUSTOM";
+  const resolution = RESOLUTIONS.find((r) => r.value === resolutionMode) ?? RESOLUTIONS[1];
+  const shapeLabel = SHAPE_OPTIONS.find((s) => s.value === aerodynamics.shape)?.label ?? aerodynamics.shape;
+  const presetLabel = COST_PRESETS.find((p) => p.value === cost.preset)?.label ?? cost.preset;
 
   return (
     <>
@@ -139,230 +152,190 @@ export default function SharedConfigSidebar({
           onClose={() => setIsEditorOpen(false)}
         />
       )}
-      <div className={`shared-sidebar ${isCollapsed ? "collapsed" : ""}`}>
-        <button
-          className="collapse-toggle"
-          onClick={onToggleCollapse}
-          title={isCollapsed ? "Expand Config" : "Collapse Config"}
-        >
-          {isCollapsed ? "▶" : "◀"}
-        </button>
+      <aside
+        className={`shared-sidebar ${isCollapsed ? "collapsed" : ""}`}
+        aria-label="Simulation configuration"
+      >
+        <div className="sidebar-header">
+          <h2 className="sidebar-title">Configuration</h2>
+          <button
+            className="icon-btn collapse-toggle"
+            onClick={onToggleCollapse}
+            title={isCollapsed ? "Show configuration" : "Hide configuration"}
+            aria-label={isCollapsed ? "Show configuration" : "Hide configuration"}
+            aria-expanded={!isCollapsed}
+          >
+            <PanelLeft />
+          </button>
+        </div>
 
-        {!isCollapsed && (
-          <div className="sidebar-content">
-            <div className="sidebar-header">
-              <h2 className="sidebar-title">Configuration</h2>
-              <span className="sidebar-subtitle">
-                Global Simulation Parameters
-              </span>
+        <div className="sidebar-content" inert={isCollapsed}>
+          <Section id="resolution" title="Solver resolution" summary={resolution.label}>
+            <div className="segmented" role="radiogroup" aria-label="Solver resolution">
+              {RESOLUTIONS.map((r) => (
+                <button
+                  key={r.value}
+                  role="radio"
+                  aria-checked={resolutionMode === r.value}
+                  className="segment"
+                  onClick={() => updateConfig("resolutionMode", r.value)}
+                  title={r.description}
+                >
+                  {r.label}
+                </button>
+              ))}
             </div>
+            <p className="field-note" key={resolution.value}>
+              {resolution.description}
+            </p>
+          </Section>
 
-            {/* Simulation Engine (Resolution) */}
-            <div className="config-card simulation">
-              <div className="card-title">
-                <div className="icon-badge">🖥️</div>
-                <h3>Simulation Resolution</h3>
-              </div>
+          <Section
+            id="origin"
+            title="Shooter"
+            summary={`${fmt(origin.initialY)} m · ${fmt(origin.radialVelocity, 1)} m/s`}
+          >
+            <ControlSlider
+              label="Release height"
+              value={origin.initialY}
+              min={0}
+              max={5}
+              step={0.1}
+              unit="m"
+              onChange={(v) => updateConfig("origin", { initialY: v })}
+            />
+            <ControlSlider
+              label="Radial velocity"
+              value={origin.radialVelocity}
+              min={-4}
+              max={4}
+              step={0.1}
+              unit="m/s"
+              hint="Positive = driving toward the target"
+              onChange={(v) => updateConfig("origin", { radialVelocity: v })}
+            />
+          </Section>
 
-              <div className="preset-grid resolution-grid">
-                {(["FAST", "BALANCED", "ACCURATE", "ORBIT"] as const).map(
-                  (res) => {
-                    const icons = {
-                      FAST: "⚡ Fast",
-                      BALANCED: "⚖️ Balanced",
-                      ACCURATE: "🎯 Accurate",
-                      ORBIT: "🪐 Orbit",
-                    };
-                    return (
-                      <div key={res} className="tooltip-container">
-                        <button
-                          className={`preset-btn ${resolutionMode === res ? "active-res" : ""}`}
-                          onClick={() => updateConfig("resolutionMode", res)}
-                        >
-                          {icons[res]}
-                        </button>
-                        <div className="tooltip-text">
-                          {RES_DESCRIPTIONS[res]}
-                        </div>
-                      </div>
-                    );
-                  },
-                )}
-              </div>
-
-              <div className="resolution-explanation">
-                <strong>Simulation Resolution</strong>
-                Determines how frequently the physics engine updates the
-                trajectory over time and the parameters accuracy. Higher
-                resolutions create mathematically perfect curves but require
-                more processing power.
-              </div>
+          <Section
+            id="target"
+            title="Target"
+            summary={`${fmt(target.center.y, 3)} m · r ${fmt(target.radius, 3)}`}
+          >
+            <ControlSlider
+              label="Height"
+              value={target.center.y}
+              min={0}
+              max={5}
+              step={0.001}
+              precision={3}
+              unit="m"
+              onChange={(v) => updateConfig("target", { center: { ...target.center, y: v } })}
+            />
+            <ControlSlider
+              label="Radius"
+              value={target.radius}
+              min={0.005}
+              max={5}
+              step={0.005}
+              precision={3}
+              unit="m"
+              onChange={(v) => updateConfig("target", { radius: v })}
+            />
+            <div className="card-row">
+              <ControlSlider
+                label="Min entry angle"
+                value={target.minHitAngle}
+                min={-90}
+                max={target.maxHitAngle}
+                step={1}
+                unit="°"
+                onChange={(v) => updateConfig("target", { minHitAngle: v })}
+              />
+              <ControlSlider
+                label="Max entry angle"
+                value={target.maxHitAngle}
+                min={target.minHitAngle}
+                max={90}
+                step={1}
+                unit="°"
+                onChange={(v) => updateConfig("target", { maxHitAngle: v })}
+              />
             </div>
-
-            {/* Origin Parameters */}
-            <div className="config-card origin">
-              <div className="card-title">
-                <div className="icon-badge">📍</div>
-                <h3>Initial Position</h3>
-              </div>
-              <ControlSlider
-                label="Y Height"
-                value={origin.initialY}
-                min={0}
-                max={5}
-                step={0.1}
-                unit="m"
-                onChange={(v) => updateConfig("origin", { initialY: v })}
-              />
-              <ControlSlider
-                label="Radial Velocity"
-                value={origin.radialVelocity}
-                min={-4}
-                max={4}
-                step={0.1}
-                unit="m/s"
-                onChange={(v) => updateConfig("origin", { radialVelocity: v })}
-              />
-            </div>
-
-            {/* Target Parameters */}
-            <div className="config-card target">
-              <div className="card-title">
-                <div className="icon-badge">🎯</div>
-                <h3>Target Bounds</h3>
-              </div>
-              <ControlSlider
-                label="Target Height (Y)"
-                value={target.center.y}
-                min={0}
-                max={5}
-                step={0.001}
-                precision={3}
-                unit="m"
-                onChange={(v) => updateConfig("target", { center: {...target.center, y: v } })}
-              />
-              <ControlSlider
-                label="Target Radius"
-                value={target.radius}
-                min={0.005}
-                max={5}
-                step={0.005}
-                precision={3}
-                unit="m"
-                onChange={(v) => updateConfig("target", { radius: v })}
-              />
-              <div className="card-row">
-                <ControlSlider
-                  label="Min Hit Angle"
-                  value={target.minHitAngle}
-                  min={-90}
-                  max={target.maxHitAngle}
-                  step={1}
-                  unit="°"
-                  onChange={(v) => updateConfig("target", { minHitAngle: v })}
-                />
-                <ControlSlider
-                  label="Max Hit Angle"
-                  value={target.maxHitAngle}
-                  min={target.minHitAngle}
-                  max={90}
-                  step={1}
-                  unit="°"
-                  onChange={(v) => updateConfig("target", { maxHitAngle: v })}
-                />
-              </div>
-              <div className="target-mode-container">
-                <span className="mode-label">Target Axis</span>
-                <div className="mode-toggle">
-                  <div
-                    className="mode-toggle-slider"
-                    style={{
-                      transform:
-                        config.target.axis === "VERTICAL"
-                          ? "translateX(100%)"
-                          : "translateX(0%)",
-                    }}
-                  />
+            <div className="field-inline">
+              <span className="field-label">Target axis</span>
+              <div className="segmented compact" role="radiogroup" aria-label="Target axis">
+                {(["HORIZONTAL", "VERTICAL"] as const).map((axis) => (
                   <button
-                    onClick={() =>
-                      updateConfig("target", { axis: "HORIZONTAL" })
-                    }
-                    className={`btn-toggle ${config.target.axis === "HORIZONTAL" ? "active-mode" : ""}`}
+                    key={axis}
+                    role="radio"
+                    aria-checked={target.axis === axis}
+                    className="segment"
+                    onClick={() => updateConfig("target", { axis })}
                   >
-                    Horizontal
-                  </button>
-                  <button
-                    onClick={() =>
-                      updateConfig("target", { axis: "VERTICAL" })
-                    }
-                    className={`btn-toggle ${config.target.axis === "VERTICAL" ? "active-mode" : ""}`}
-                  >
-                    Vertical
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Aerodynamics */}
-            <div className="config-card aerodynamics">
-              <div className="card-title">
-                <div className="icon-badge">💨</div>
-                <h3>Aerodynamics</h3>
-              </div>
-
-              {/* Shape Selector */}
-              <div className="preset-grid" style={{ marginBottom: "1rem" }}>
-                {SHAPE_OPTIONS.map((s) => (
-                  <button
-                    key={s.value}
-                    className={`preset-btn ${aerodynamics.shape === s.value ? "active" : ""}`}
-                    onClick={() => {
-                      updateConfig("aerodynamics", { shape: s.value });
-                    }}
-                    title={`Auto-fill defaults for ${s.label}`}
-                  >
-                    {s.icon} {s.label}
+                    {axis === "HORIZONTAL" ? "Horizontal" : "Vertical"}
                   </button>
                 ))}
               </div>
+            </div>
+          </Section>
 
-              {aerodynamics.shape === "RING" && (
-                <ControlSlider
-                  label="Inner Radius"
-                  value={aerodynamics.innerRadius || 0.127}
-                  min={0.001}
-                  max={aerodynamics.radius - 0.001} // Prevent inner hole from being bigger than the ring!
-                  step={0.001}
-                  precision={3}
-                  unit="m"
-                  onChange={(v) => updateConfig("aerodynamics", { innerRadius: v })}
-                />
-              )}
+          <Section
+            id="aero"
+            title="Projectile"
+            summary={`${shapeLabel} · ${fmt(aerodynamics.mass, 3)} kg`}
+          >
+            <div className="segmented wrap" role="radiogroup" aria-label="Projectile shape">
+              {SHAPE_OPTIONS.map((s) => (
+                <button
+                  key={s.value}
+                  role="radio"
+                  aria-checked={aerodynamics.shape === s.value}
+                  className="segment"
+                  onClick={() => updateConfig("aerodynamics", { shape: s.value })}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
 
-              <div className="card-row">
-                <ControlSlider
-                  label="Mass"
-                  value={aerodynamics.mass}
-                  min={0.05}
-                  max={1}
-                  step={0.001}
-                  precision={3}
-                  unit="kg"
-                  onChange={(v) => updateConfig("aerodynamics", { mass: v })}
-                />
-                <ControlSlider
-                  label="Radius"
-                  value={aerodynamics.radius}
-                  min={0.001}
-                  max={0.3}
-                  step={0.001}
-                  precision={3}
-                  unit="m"
-                  onChange={(v) => updateConfig("aerodynamics", { radius: v })}
-                />
-              </div>
+            {aerodynamics.shape === "RING" && (
               <ControlSlider
-                label="Drag Coefficient"
+                label="Inner radius"
+                value={aerodynamics.innerRadius || 0.127}
+                min={0.001}
+                max={aerodynamics.radius - 0.001}
+                step={0.001}
+                precision={3}
+                unit="m"
+                onChange={(v) => updateConfig("aerodynamics", { innerRadius: v })}
+              />
+            )}
+
+            <div className="card-row">
+              <ControlSlider
+                label="Mass"
+                value={aerodynamics.mass}
+                min={0.05}
+                max={1}
+                step={0.001}
+                precision={3}
+                unit="kg"
+                onChange={(v) => updateConfig("aerodynamics", { mass: v })}
+              />
+              <ControlSlider
+                label="Radius"
+                value={aerodynamics.radius}
+                min={0.001}
+                max={0.3}
+                step={0.001}
+                precision={3}
+                unit="m"
+                onChange={(v) => updateConfig("aerodynamics", { radius: v })}
+              />
+            </div>
+            <div className="card-row">
+              <ControlSlider
+                label="Drag coeff."
                 value={aerodynamics.dragCoeff}
                 min={0.1}
                 max={1.5}
@@ -370,342 +343,263 @@ export default function SharedConfigSidebar({
                 unit=" Cd"
                 onChange={(v) => updateConfig("aerodynamics", { dragCoeff: v })}
               />
-              <div className="card-divider" />
               <ControlSlider
-                label="Spin Rate"
+                label="Spin"
                 value={aerodynamics.spinRPSPerMS}
                 min={-10}
                 max={10}
                 step={0.1}
                 unit=" rps/ms"
-                onChange={(v) =>
-                  updateConfig("aerodynamics", { spinRPSPerMS: v })
-                }
+                onChange={(v) => updateConfig("aerodynamics", { spinRPSPerMS: v })}
               />
             </div>
+          </Section>
 
-            {/* Hardware Limits */}
-            <div className="config-card hardware">
-              <div className="card-title">
-                <div className="icon-badge">⚙️</div>
-                <h3>Hardware Limits</h3>
-              </div>
-              <div className="card-row">
-                <ControlSlider
-                  label="Min Angle"
-                  value={hardware.minAngle}
-                  min={0}
-                  max={hardware.maxAngle}
-                  step={1}
-                  unit="°"
-                  onChange={(v) => updateConfig("hardware", { minAngle: v })}
-                />
-                <ControlSlider
-                  label="Max Angle"
-                  value={hardware.maxAngle}
-                  min={hardware.minAngle}
-                  max={90}
-                  step={1}
-                  unit="°"
-                  onChange={(v) => updateConfig("hardware", { maxAngle: v })}
-                />
-              </div>
-              <div className="card-row">
-                <ControlSlider
-                  label="Min Velocity"
-                  value={hardware.minVel}
-                  min={0}
-                  max={hardware.maxVel}
-                  step={0.5}
-                  unit="m/s"
-                  onChange={(v) => updateConfig("hardware", { minVel: v })}
-                />
-                <ControlSlider
-                  label="Max Velocity"
-                  value={hardware.maxVel}
-                  min={hardware.minVel}
-                  max={30}
-                  step={0.5}
-                  unit="m/s"
-                  onChange={(v) => updateConfig("hardware", { maxVel: v })}
-                />
-              </div>
-              <div className="card-divider" />
-              <div className="card-row">
-                <ControlSlider
-                  label="Angle Error"
-                  value={hardware.angleError}
-                  min={0.01}
-                  max={0.5}
-                  step={0.01}
-                  unit="°"
-                  precision={2}
-                  onChange={(v) =>
-                    updateConfig("hardware", { angleError: v })
-                  }
-                />
-                <ControlSlider
-                  label="Velocity Error"
-                  value={hardware.velocityError}
-                  min={0.01}
-                  max={0.5}
-                  step={0.01}
-                  unit="m/s"
-                  precision={2}
-                  onChange={(v) =>
-                    updateConfig("hardware", { velocityError: v })
-                  }
-                />
-              </div>
-              <div className="card-divider" />
-              <div className="card-row">
-                <ControlSlider
-                  label="Angle Robust"
-                  value={hardware.angleRobustness}
-                  min={0.01}
-                  max={0.5}
-                  step={0.01}
-                  unit="°"
-                  precision={2}
-                  onChange={(v) =>
-                    updateConfig("hardware", { angleRobustness: v })
-                  }
-                />
-                <ControlSlider
-                  label="Vel Robust"
-                  value={hardware.velocityRobustness}
-                  min={0.001}
-                  max={0.5}
-                  step={0.001}
-                  unit="m/s"
-                  precision={3}
-                  onChange={(v) =>
-                    updateConfig("hardware", { velocityRobustness: v })
-                  }
-                />
-              </div>
+          <Section
+            id="hardware"
+            title="Shooter limits"
+            summary={`${fmt(hardware.minAngle)}–${fmt(hardware.maxAngle)}° · ${fmt(hardware.minVel)}–${fmt(hardware.maxVel)} m/s`}
+          >
+            <div className="card-row">
+              <ControlSlider
+                label="Min pitch"
+                value={hardware.minAngle}
+                min={0}
+                max={hardware.maxAngle}
+                step={1}
+                unit="°"
+                onChange={(v) => updateConfig("hardware", { minAngle: v })}
+              />
+              <ControlSlider
+                label="Max pitch"
+                value={hardware.maxAngle}
+                min={hardware.minAngle}
+                max={90}
+                step={1}
+                unit="°"
+                onChange={(v) => updateConfig("hardware", { maxAngle: v })}
+              />
+            </div>
+            <div className="card-row">
+              <ControlSlider
+                label="Min velocity"
+                value={hardware.minVel}
+                min={0}
+                max={hardware.maxVel}
+                step={0.5}
+                unit="m/s"
+                onChange={(v) => updateConfig("hardware", { minVel: v })}
+              />
+              <ControlSlider
+                label="Max velocity"
+                value={hardware.maxVel}
+                min={hardware.minVel}
+                max={30}
+                step={0.5}
+                unit="m/s"
+                onChange={(v) => updateConfig("hardware", { maxVel: v })}
+              />
+            </div>
+            <div className="field-group-label">Expected mechanism error</div>
+            <div className="card-row">
+              <ControlSlider
+                label="Pitch"
+                value={hardware.angleError}
+                min={0.01}
+                max={0.5}
+                step={0.01}
+                unit="°"
+                onChange={(v) => updateConfig("hardware", { angleError: v })}
+              />
+              <ControlSlider
+                label="Velocity"
+                value={hardware.velocityError}
+                min={0.01}
+                max={0.5}
+                step={0.01}
+                unit="m/s"
+                onChange={(v) => updateConfig("hardware", { velocityError: v })}
+              />
+            </div>
+            <div className="field-group-label">Robustness probe step</div>
+            <div className="card-row">
+              <ControlSlider
+                label="Pitch"
+                value={hardware.angleRobustness}
+                min={0.01}
+                max={0.5}
+                step={0.01}
+                unit="°"
+                onChange={(v) => updateConfig("hardware", { angleRobustness: v })}
+              />
+              <ControlSlider
+                label="Velocity"
+                value={hardware.velocityRobustness}
+                min={0.001}
+                max={0.5}
+                step={0.001}
+                unit="m/s"
+                precision={3}
+                onChange={(v) => updateConfig("hardware", { velocityRobustness: v })}
+              />
+            </div>
+          </Section>
+
+          <Section id="cost" title="Shot scoring" summary={presetLabel}>
+            <div className="segmented grid-3" role="radiogroup" aria-label="Scoring preset">
+              {COST_PRESETS.map((p) => (
+                <button
+                  key={p.value}
+                  role="radio"
+                  aria-checked={cost.preset === p.value}
+                  className="segment"
+                  onClick={() => handlePresetChange(p.value)}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
 
-            {/* Cost Function */}
-            <div className="config-card cost">
-              <div className="card-title">
-                <div className="icon-badge">⚖️</div>
-                <h3>Evaluation Cost Function</h3>
-              </div>
-              <div className="preset-grid">
-                <button
-                  className={`preset-btn ${cost.preset === "ROBUST" ? "active" : ""}`}
-                  onClick={() => handlePresetChange("ROBUST")}
-                >
-                  🛡️ Robust
-                </button>
-                <button
-                  className={`preset-btn ${cost.preset === "SWISH" ? "active" : ""}`}
-                  onClick={() => handlePresetChange("SWISH")}
-                >
-                  🎯 Swish
-                </button>
-                <button
-                  className={`preset-btn ${cost.preset === "FAST_ARRIVAL" ? "active" : ""}`}
-                  onClick={() => handlePresetChange("FAST_ARRIVAL")}
-                >
-                  ⚡ Fast
-                </button>
-                <button
-                  className={`preset-btn ${cost.preset === "SLOW_SHOT" ? "active" : ""}`}
-                  onClick={() => handlePresetChange("SLOW_SHOT")}
-                >
-                  🐢 Slow
-                </button>
-                <button
-                  className={`preset-btn ${cost.preset === "BALANCED" ? "active" : ""}`}
-                  onClick={() => handlePresetChange("BALANCED")}
-                >
-                  ⚖️ Balanced
-                </button>
-                <button
-                  className={`preset-btn ${cost.preset === "CUSTOM" ? "active" : ""}`}
-                  onClick={() => handlePresetChange("CUSTOM")}
-                >
-                  ⚙️ Custom
-                </button>
-              </div>
+            <p className="field-note">
+              {isCustom
+                ? "Weights are yours to edit. Higher means that term matters more."
+                : "Preset weights. Choose Custom to edit them."}
+            </p>
 
-              <div className="weights-status-header">
-                {isCustom ? (
-                  <span className="status-custom">
-                    Active Custom Multipliers
-                  </span>
-                ) : (
-                  <span className="status-locked">
-                    🔒 Preset Multipliers (Read-Only)
-                  </span>
-                )}
-              </div>
-
-              <div className={`weights-container ${!isCustom ? "locked" : ""}`}>
-                <WeightControl
-                  icon="🛡️"
-                  label="Robustness"
-                  value={cost.robustnessWeight}
-                  step={0.1}
-                  onChange={(v) =>
-                    updateConfig("cost", { robustnessWeight: v })
-                  }
-                />
-                <WeightControl
-                  icon="🚀"
-                  label="Initial Velocity"
-                  value={cost.initialVelocityWeight}
-                  step={0.05}
-                  onChange={(v) =>
-                    updateConfig("cost", { initialVelocityWeight: v })
-                  }
-                />
-                <WeightControl
-                  icon="💥"
-                  label="Impact Velocity"
-                  value={cost.impactVelocityWeight}
-                  step={0.05}
-                  onChange={(v) =>
-                    updateConfig("cost", { impactVelocityWeight: v })
-                  }
-                />
-                <WeightControl
-                  icon="⏱️"
-                  label="Flight Time"
-                  value={cost.timeOfFlightWeight}
-                  step={0.1}
-                  onChange={(v) =>
-                    updateConfig("cost", { timeOfFlightWeight: v })
-                  }
-                />
-                <WeightControl
-                  icon="📐"
-                  label="Angle Error"
-                  value={cost.entryAngleWeight}
-                  step={0.1}
-                  onChange={(v) =>
-                    updateConfig("cost", { entryAngleWeight: v })
-                  }
-                />
-                <ControlSlider
-                  label="Desired Impact Angle"
-                  value={cost.targetImpactAngle}
-                  min={target.minHitAngle}
-                  max={target.maxHitAngle}
-                  step={1}
-                  unit="°"
-                  onChange={(v) =>
-                    updateConfig("cost", { targetImpactAngle: v })
-                  }
-                />
-              </div>
+            <div className={`weights-container ${!isCustom ? "locked" : ""}`}>
+              <WeightControl
+                label="Robustness"
+                value={cost.robustnessWeight}
+                step={0.1}
+                disabled={!isCustom}
+                onChange={(v) => updateConfig("cost", { robustnessWeight: v })}
+              />
+              <WeightControl
+                label="Launch velocity"
+                value={cost.initialVelocityWeight}
+                step={0.05}
+                disabled={!isCustom}
+                onChange={(v) => updateConfig("cost", { initialVelocityWeight: v })}
+              />
+              <WeightControl
+                label="Impact velocity"
+                value={cost.impactVelocityWeight}
+                step={0.05}
+                disabled={!isCustom}
+                onChange={(v) => updateConfig("cost", { impactVelocityWeight: v })}
+              />
+              <WeightControl
+                label="Flight time"
+                value={cost.timeOfFlightWeight}
+                step={0.1}
+                disabled={!isCustom}
+                onChange={(v) => updateConfig("cost", { timeOfFlightWeight: v })}
+              />
+              <WeightControl
+                label="Entry angle"
+                value={cost.entryAngleWeight}
+                step={0.1}
+                disabled={!isCustom}
+                onChange={(v) => updateConfig("cost", { entryAngleWeight: v })}
+              />
+              <ControlSlider
+                label="Preferred entry angle"
+                value={cost.targetImpactAngle}
+                min={target.minHitAngle}
+                max={target.maxHitAngle}
+                step={1}
+                unit="°"
+                disabled={!isCustom}
+                onChange={(v) => updateConfig("cost", { targetImpactAngle: v })}
+              />
             </div>
+          </Section>
 
-            {/* Obstacles Manager */}
-            <div className="config-card obstacles">
-              <div className="card-title">
-                <div className="icon-badge">🧱</div>
-                <h3>Environment Obstacles</h3>
-              </div>
+          <Section
+            id="obstacles"
+            title="Obstacles"
+            summary={obstacles.length === 0 ? "None" : `${obstacles.length}`}
+          >
+            <button className="btn-secondary full" onClick={() => setIsEditorOpen(true)}>
+              <Edit /> Open field editor
+            </button>
 
-              <button
-                className="open-editor-btn"
-                onClick={() => setIsEditorOpen(true)}
-              >
-                <span className="btn-icon">🗺️</span> Open Visual Editor
-              </button>
-
-              <div className="obstacles-list">
-                {obstacles.length === 0 && (
-                  <div className="no-obstacles">
-                    No obstacles. Add one below.
-                  </div>
-                )}
+            {obstacles.length === 0 ? (
+              <p className="field-note">
+                Nothing in the way. Draw circles or polygons in the field editor.
+              </p>
+            ) : (
+              <ul className="obstacles-list">
                 {obstacles.map((obs, index) => (
-                  <div key={obs.id} className="obstacle-item">
+                  <li key={obs.id} className="obstacle-item">
                     <div className="obstacle-header">
-                      <div className="obstacle-title-group">
-                        <span className="obstacle-type">
-                          {obs.type === "CIRCLE" ? "🔴" : "🛑"}
-                        </span>
-                        <input
-                          type="text"
-                          value={obs.name}
-                          onChange={(e) =>
-                            handleUpdateObstacle(index, {
-                              name: e.target.value,
-                            })
-                          }
-                          className="obstacle-name-input"
-                          placeholder="Obstacle Name"
-                        />
-                      </div>
+                      <span className={`obstacle-type ${obs.type === "CIRCLE" ? "circle" : "poly"}`} title={obs.type === "CIRCLE" ? "Circle" : "Polygon"} />
+                      <input
+                        type="text"
+                        value={obs.name}
+                        onChange={(e) => handleUpdateObstacle(index, { name: e.target.value })}
+                        className="obstacle-name-input"
+                        placeholder="Unnamed"
+                        aria-label="Obstacle name"
+                      />
+                      {obs.type === "POLYGON" && (
+                        <span className="obstacle-info-text">{obs.vertices.length} pts</span>
+                      )}
                       <button
-                        className="delete-btn"
+                        className="icon-btn danger"
                         onClick={() => handleRemoveObstacle(index)}
-                        title="Delete Obstacle"
+                        title="Remove obstacle"
+                        aria-label={`Remove ${obs.name || "obstacle"}`}
                       >
-                        ✕
+                        <Close size={14} />
                       </button>
                     </div>
 
                     {obs.type === "CIRCLE" && (
-                      <div className="obstacle-controls">
-                        <ControlSlider
-                          label="Radius"
-                          value={obs.radius}
-                          min={0.1}
-                          max={3}
-                          step={0.05}
-                          unit="m"
-                          onChange={(v) =>
-                            handleUpdateObstacle(index, { radius: v })
-                          }
-                        />
-                      </div>
+                      <ControlSlider
+                        label="Radius"
+                        value={obs.radius}
+                        min={0.1}
+                        max={3}
+                        step={0.05}
+                        unit="m"
+                        onChange={(v) => handleUpdateObstacle(index, { radius: v })}
+                      />
                     )}
-                    {obs.type === "POLYGON" && (
-                      <div className="obstacle-info-text">
-                        Poly-Shape ({obs.vertices.length} points)
-                      </div>
-                    )}
-                  </div>
+                  </li>
                 ))}
-              </div>
-            </div>
+              </ul>
+            )}
+          </Section>
 
-            {/* Reset Button */}
-            <button
-              className="reset-config-btn"
-              onClick={() => {
-                if (confirm("Reset all configuration to defaults?")) {
-                  localStorage.removeItem("sharedConfig");
-                  window.location.reload();
-                }
-              }}
-            >
-              Reset Configuration
-            </button>
-          </div>
-        )}
-      </div>
+          <button
+            className="reset-config-btn"
+            onClick={() => {
+              if (confirm("Reset every configuration value to its default? This can't be undone.")) {
+                localStorage.removeItem("sharedConfig");
+                window.location.reload();
+              }
+            }}
+          >
+            <Reset size={14} /> Reset to defaults
+          </button>
+        </div>
+      </aside>
     </>
   );
 }
 
 function WeightControl({
   label,
-  icon,
   value,
   step,
+  disabled,
   onChange,
 }: {
   label: string;
-  icon: string;
   value: number;
   step: number;
+  disabled?: boolean;
   onChange: (val: number) => void;
 }) {
   const [localVal, setLocalVal] = useState(value.toFixed(2));
@@ -717,10 +611,9 @@ function WeightControl({
     }
   }, [value]);
 
-  const handleDecrement = () => onChange(Math.max(0, value - step));
-  const handleIncrement = () => onChange(value + step);
+  const handleDecrement = () => onChange(Math.max(0, +(value - step).toFixed(4)));
+  const handleIncrement = () => onChange(+(value + step).toFixed(4));
 
-  // Update input text immediately as you type
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setLocalVal(e.target.value);
     const parsed = parseFloat(e.target.value);
@@ -729,11 +622,10 @@ function WeightControl({
     }
   };
 
-  // On blur, format the number back to a clean 2 decimal string
   const handleBlur = () => {
     const parsed = parseFloat(localVal);
     if (isNaN(parsed) || parsed < 0) {
-      setLocalVal(value.toFixed(2)); // Revert if invalid text is typed
+      setLocalVal(value.toFixed(2));
     } else {
       setLocalVal(parsed.toFixed(2));
       onChange(parsed);
@@ -742,29 +634,22 @@ function WeightControl({
 
   return (
     <div className="weight-control">
-      <div className="weight-label">
-        <span className="weight-icon">{icon}</span>
-        {label}
-      </div>
+      <span className="weight-label">{label}</span>
       <div className="weight-stepper">
-        <button type="button" onClick={handleDecrement}>
-          -
+        <button type="button" onClick={handleDecrement} disabled={disabled} aria-label={`Decrease ${label}`}>
+          −
         </button>
-
-        {/* New input container replacing the static div */}
-        <div className="weight-input-container">
-          <input
-            type="number"
-            step={step}
-            value={localVal}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            className="weight-input"
-          />
-          <span className="weight-suffix">x</span>
-        </div>
-
-        <button type="button" onClick={handleIncrement}>
+        <input
+          type="number"
+          step={step}
+          value={localVal}
+          onChange={handleChange}
+          onBlur={handleBlur}
+          className="weight-input"
+          disabled={disabled}
+          aria-label={`${label} weight`}
+        />
+        <button type="button" onClick={handleIncrement} disabled={disabled} aria-label={`Increase ${label}`}>
           +
         </button>
       </div>

@@ -9,6 +9,8 @@ import {
   ResponsiveContainer,
   ReferenceLine,
 } from "recharts";
+import { CHART, axisProps, legendStyle } from "../components/chartTheme";
+import { ChartTooltip, EmptyChart } from "../components/ChartParts";
 
 interface RobustnessChartProps {
   data: any[];
@@ -25,79 +27,43 @@ export default function RobustnessChart({
   maxAngle,
 }: RobustnessChartProps) {
   if (!data || data.length === 0) {
-    return (
-      <div style={{ color: "#888", padding: "20px", textAlign: "center" }}>
-        Awaiting simulation data...
-      </div>
-    );
+    return <EmptyChart title="No robustness data yet">Waiting for the first solve.</EmptyChart>;
   }
 
   const displayData = data.filter(item => item.angleError < 100 && item.velError < 100 && item.rssError < 100 && Math.abs(item.rssDerivative) < 100);
 
-  const CustomTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      return (
-        <div
-          style={{
-            background: "#1c1c22",
-            border: "1px solid #333",
-            padding: "10px",
-            borderRadius: "6px",
-            color: "#fff",
-            fontSize: "0.85rem",
-          }}
-        >
-          <p
-            style={{
-              margin: "0 0 8px 0",
-              fontWeight: "bold",
-              borderBottom: "1px solid #333",
-              paddingBottom: "4px",
-            }}
-          >
-            Angle: {label}°{" "}
-            <span
-              style={{ color: "#888", fontWeight: "normal", marginLeft: "8px" }}
-            >
-              (Req Vel: {payload[0].payload.vReq} m/s)
-            </span>
-          </p>
-          {payload.map((entry: any, index: number) => (
-            <div key={index} style={{ color: entry.color, margin: "2px 0" }}>
-              {entry.name}: {entry.value !== null && entry.value !== undefined ? entry.value : "N/A"}
-            </div>
-          ))}
-        </div>
-      );
-    }
-    return null;
-  };
+  const tooltip = (
+    <ChartTooltip
+      title={(label) => `Pitch ${label}°`}
+      sub={(p) => `needs ${p[0].payload.vReq} m/s`}
+    />
+  );
 
   return (
-    <div style={{ width: "100%", height: "100%", minHeight: "250px" }}>
+    <div style={{ width: "100%", height: "100%", minHeight: "300px", flex: 1 }}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={displayData} margin={{ top: 20, right: 20, left: -10, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#2a2a35" vertical={false} />
+          <CartesianGrid stroke={CHART.grid} vertical={false} />
           
           <XAxis 
-            dataKey="angle" stroke="#888" type="number" 
+            dataKey="angle" {...axisProps} type="number" 
             domain={[minAngle, maxAngle]} tickCount={10} 
           />
 
-          <YAxis yAxisId="left" stroke="#888" orientation="left" />
-          <YAxis yAxisId="right" stroke="#F5D409" orientation="right" />
+          <YAxis yAxisId="left" {...axisProps} orientation="left" />
+          <YAxis yAxisId="right" {...axisProps} orientation="right" />
           
-          <Tooltip content={<CustomTooltip />} />
-          <Legend wrapperStyle={{ fontSize: "12px" }} />
+          <Tooltip content={tooltip} cursor={{ stroke: CHART.axis }} />
+          <Legend wrapperStyle={legendStyle} iconType="plainline" />
 
           <ReferenceLine
             x={bestAngle}
-            stroke="#00ff88"
-            strokeDasharray="3 3"
+            stroke={CHART.accent}
+            strokeDasharray="4 4"
             label={{
               position: "top",
-              value: "Optimal",
-              fill: "#00ff88",
+              value: "Best",
+              fill: CHART.accent,
               fontSize: 12,
             }}
           />
@@ -105,23 +71,23 @@ export default function RobustnessChart({
           <ReferenceLine 
             yAxisId="right" 
             y={0} 
-            stroke="#F5D409" 
-            strokeDasharray="3 3" 
-            strokeOpacity={0.5} 
-            label={{ 
-              value: "Zero Slope (Minimum)", 
-              position: "insideRight", 
-              fill: "#F5D409", 
+            stroke={CHART.neutral}
+            strokeDasharray="3 3"
+            strokeOpacity={0.4}
+            label={{
+              value: "zero slope",
+              position: "insideRight",
+              fill: CHART.neutral,
               fontSize: 10,
               opacity: 0.5 
             }} 
           />
 
-          <Line yAxisId="left" type="linear" dataKey="velError" name="Velocity Sens." stroke="#ff4444" strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line yAxisId="left" type="linear" dataKey="angleError" name="Angle Sens." stroke="#4488ff" strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line yAxisId="left" type="linear" dataKey="rssError" name="Combined RSS" stroke="#ff9900" strokeWidth={4} dot={false} isAnimationActive={false} />
+          <Line yAxisId="left" type="linear" dataKey="velError" name="Velocity sensitivity" stroke={CHART.red} strokeWidth={2} dot={false} isAnimationActive={false} />
+          <Line yAxisId="left" type="linear" dataKey="angleError" name="Pitch sensitivity" stroke={CHART.blue} strokeWidth={2} dot={false} isAnimationActive={false} />
+          <Line yAxisId="left" type="linear" dataKey="rssError" name="Combined (RSS)" stroke={CHART.orange} strokeWidth={3} dot={false} isAnimationActive={false} />
           
-          <Line yAxisId="right" type="linear" dataKey="rssDerivative" name="RSS Derivative" stroke="#F5D409" strokeWidth={2} strokeDasharray="5 5" dot={false} isAnimationActive={false} />
+          <Line yAxisId="right" type="linear" dataKey="rssDerivative" name="RSS slope" stroke={CHART.neutral} strokeWidth={2} strokeDasharray="5 5" dot={false} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </div>
