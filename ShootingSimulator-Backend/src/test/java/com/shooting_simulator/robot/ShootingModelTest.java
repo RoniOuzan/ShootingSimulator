@@ -106,6 +106,54 @@ class ShootingModelTest {
         assertEquals(expectedPitchRate, p.getDPitch(), 1e-12);
     }
 
+    @Test
+    void neverShootsInAGridCellWithNoShot() {
+        // 3 x 3 sweep grid (2 x 2 cells) where the cell from 4.5 to 8 m, closing in at 0 to 4 m/s, had no shot.
+        ShootingModel gridModel = new GeneratedShooterModel() {
+            @Override protected double[] getGridDistances() { return new double[]{1, 4.5, 8}; }
+            @Override protected double[] getGridRadialVelocities() { return new double[]{-4, 0, 4}; }
+            @Override protected String[] getShotCells() { return new String[]{"11", "10"}; }
+        };
+
+        assertFalse(gridModel.isInRange(6, 2), "inside the cell with no shot");
+        assertFalse(gridModel.isInRange(8, 4), "the far corner of that cell");
+        assertFalse(gridModel.isInRange(4.5, 0), "on the near corner of that cell");
+        assertTrue(gridModel.isInRange(3, -1), "a cell with a shot at all four corners");
+        assertTrue(gridModel.isInRange(6, -2), "the cell next to it, below the missing corner");
+        assertTrue(gridModel.isInRange(1, -4), "a corner of the sweep that had a shot");
+        assertTrue(gridModel.isInRange(4.5, -4), "a shared edge between two good cells");
+
+        // 6 m out, closing in at 2 m/s: the robot must not shoot, even aimed exactly at the setpoints.
+        Translation2d origin = new Translation2d(TARGET.getX() - 6, 0);
+        Translation2d closingIn = new Translation2d(2, 0);
+        ShootingPreset p = gridModel.getPreset(origin, closingIn, new Translation2d(), TARGET);
+        assertFalse(p.isInRange());
+        assertFalse(gridModel.willHitTarget(p.getPitch(), p.getYaw(), p.getVelocity(), origin, closingIn, TARGET, 0.5));
+    }
+
+    @Test
+    void cellFitErrorMarginsComeOffTheTolerances() {
+        Translation2d origin = new Translation2d(TARGET.getX() - 4, 0);
+        ShootingPreset p = model.getPreset(origin, new Translation2d(), new Translation2d(), TARGET);
+        assertTrue(model.willHitTarget(p.getPitch(), p.getYaw(), p.getVelocity(), origin, new Translation2d(), TARGET, 0.5),
+                "with no margins the setpoint itself is a hit");
+
+        ShootingModel velocityMargin = withMargins(10, 0);
+        assertFalse(velocityMargin.willHitTarget(p.getPitch(), p.getYaw(), p.getVelocity(), origin, new Translation2d(), TARGET, 0.5),
+                "a velocity margin wider than the tolerance leaves no room to shoot");
+
+        ShootingModel pitchMargin = withMargins(0, 90);
+        assertFalse(pitchMargin.willHitTarget(p.getPitch(), p.getYaw(), p.getVelocity(), origin, new Translation2d(), TARGET, 0.5),
+                "a pitch margin wider than the tolerance leaves no room to shoot");
+    }
+
+    private static ShootingModel withMargins(double velocity, double pitch) {
+        return new GeneratedShooterModel() {
+            @Override protected double[][] getCellVelocityMargins() { return new double[][]{{velocity}}; }
+            @Override protected double[][] getCellPitchMargins() { return new double[][]{{pitch}}; }
+        };
+    }
+
     // ── Pivot limits: the pitch setpoint must stay within what the pivot can reach ──────────────
 
     @Test

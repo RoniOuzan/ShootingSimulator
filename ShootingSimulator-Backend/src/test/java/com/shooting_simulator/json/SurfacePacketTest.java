@@ -49,7 +49,18 @@ class SurfacePacketTest {
         assertNotNull(result, "the sweep must send surfaceResults");
         assertEquals(List.of(2.0, 4.0, 6.0), result.distances());
         assertEquals(List.of(-2.0, 0.0, 2.0), result.radialVels());
+        assertMatchesSimulator(result);
 
+        // The centre of every grid cell, solved the same way: the frontend measures the fit's error there
+        SurfacePacket.SurfacePayload centers = result.cellCenters();
+        assertNotNull(centers, "the sweep must also solve the cell centres");
+        assertEquals(List.of(3.0, 5.0), centers.distances());
+        assertEquals(List.of(-1.0, 1.0), centers.radialVels());
+        assertNull(centers.cellCenters());
+        assertMatchesSimulator(centers);
+    }
+
+    private static void assertMatchesSimulator(SurfacePacket.SurfacePayload result) {
         for (int i = 0; i < result.distances().size(); i++) {
             for (int j = 0; j < result.radialVels().size(); j++) {
                 double d = result.distances().get(i), vr = result.radialVels().get(j);

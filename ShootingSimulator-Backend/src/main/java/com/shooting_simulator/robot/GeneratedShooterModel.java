@@ -5,8 +5,9 @@ package com.shooting_simulator.robot;
 // NOTE: This test copy was generated before radial velocity became positive-toward-target.
 // Its polynomials were converted mechanically to f(d, -vr) so they match ShootingModel.
 // Re-exporting from the app replaces this file and needs no conversion.
-// Its sweep range was not recorded, so the valid-range methods use the app's default sweep
-// (1 to 8 m, -4 to 4 m/s). A real export writes the range it was fitted on.
+// Its sweep grid was not recorded, so the valid-range methods use the app's default sweep
+// (1 to 8 m, -4 to 4 m/s) as a single cell marked as having a shot. A real export writes the
+// grid it was fitted on, which of its cells had a shot, and each cell's measured fit error.
 //
 // ==========================================================
 // FRC 2026 REBUILT - Kinematics Simulation Profile
@@ -53,16 +54,34 @@ public class GeneratedShooterModel extends ShootingModel {
     protected double getTargetRadius() { return 0.5; }
 
     @Override
-    protected double getMinDistance() { return 1; }
+    protected double[] getGridDistances() { return GRID_DISTANCES; }
 
     @Override
-    protected double getMaxDistance() { return 8; }
+    protected double[] getGridRadialVelocities() { return GRID_RADIAL_VELOCITIES; }
 
     @Override
-    protected double getMinRadialVelocity() { return -4; }
+    protected String[] getShotCells() { return SHOT_CELLS; }
 
     @Override
-    protected double getMaxRadialVelocity() { return 4; }
+    protected double[][] getCellVelocityMargins() { return CELL_VELOCITY_MARGINS; }
+
+    @Override
+    protected double[][] getCellPitchMargins() { return CELL_PITCH_MARGINS; }
+
+    private static final double[] GRID_DISTANCES = {1, 8};
+
+    private static final double[] GRID_RADIAL_VELOCITIES = {-4, 4};
+
+    // One row per cell between consecutive distances, one character per cell between consecutive radial
+    // velocities: '1' = the simulator found a shot at its corners and centre.
+    private static final String[] SHOT_CELLS = {
+            "1", // 1 to 8 m
+    };
+
+    // Fit error was not measured for this copy, so no margins.
+    private static final double[][] CELL_VELOCITY_MARGINS = {{0}};
+
+    private static final double[][] CELL_PITCH_MARGINS = {{0}};
 
     // === OPTIMAL ANGLE TARGETS ===
 

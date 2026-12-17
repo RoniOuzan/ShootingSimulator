@@ -29,18 +29,26 @@ interface Props {
   };
   sharedConfig: SharedConfig;
   datasetCounts?: { normal: number; min: number; max: number };
-  /** Range the exported polynomials were fitted on: the sweep that was actually simulated. */
-  sweepRange?: SweepRange;
+  /** The sweep grid the exported polynomials were fitted on, and which of its points had a shot. */
+  sweepGrid?: SweepGrid;
 }
 
-export interface SweepRange {
-  minDistance: number;
-  maxDistance: number;
-  minRadialVelocity: number;
-  maxRadialVelocity: number;
+export interface SweepGrid {
+  distances: number[];
+  radialVelocities: number[];
+  /**
+   * The cells the robot may shoot in: one string per cell between consecutive distances, one character per
+   * cell between consecutive radial velocities, "1" if all four corners and the centre had a safe shot.
+   */
+  shotCells: string[];
+  /** Per cell (same layout), the measured fit error to take off the velocity (m/s) and pitch (°) tolerances. */
+  cellVelocityMargins: number[][];
+  cellPitchMargins: number[][];
 }
 
-const EMPTY_RANGE: SweepRange = { minDistance: 0, maxDistance: 0, minRadialVelocity: 0, maxRadialVelocity: 0 };
+const EMPTY_GRID: SweepGrid = {
+  distances: [0, 1], radialVelocities: [0, 1], shotCells: ["0"], cellVelocityMargins: [[0]], cellPitchMargins: [[0]],
+};
 
 // ── Polynomial feature expansion ─────────────────────────────────────────────
 export const getPolynomialFeatures = (
@@ -268,25 +276,72 @@ public abstract class ShootingModel {
     // VALID RANGE (the sweep the polynomials were fitted on)
     // =========================================================================
 
-    /** @return The closest simulated distance (meters). */
-    protected abstract double getMinDistance();
+    /** @return The simulated distances (meters), in increasing order. */
+    protected abstract double[] getGridDistances();
 
-    /** @return The farthest simulated distance (meters). */
-    protected abstract double getMaxDistance();
-
-    /** @return The lowest simulated radial velocity (m/s, positive = toward the target). */
-    protected abstract double getMinRadialVelocity();
-
-    /** @return The highest simulated radial velocity (m/s, positive = toward the target). */
-    protected abstract double getMaxRadialVelocity();
+    /** @return The simulated radial velocities (m/s, positive = toward the target), in increasing order. */
+    protected abstract double[] getGridRadialVelocities();
 
     /**
-     * @return True if the polynomials were fitted on this point. Outside it they extrapolate,
-     *         and a polynomial can return nonsense just past the edge of its data.
+     * @return Which grid cells the robot may shoot in: one string per cell between consecutive grid distances,
+     *         one character per cell between consecutive grid radial velocities. '1' if the simulator found a
+     *         shot that still hits with the hardware error at all four corners of the cell and at its centre.
+     */
+    protected abstract String[] getShotCells();
+
+    /**
+     * @return Per grid cell (same layout as getShotCells), how far the fitted setpoint and tolerances are off
+     *         in that cell, measured against the simulator at its corners and centre: taken off the velocity
+     *         tolerances (m/s).
+     */
+    protected abstract double[][] getCellVelocityMargins();
+
+    /** @return The same, taken off the pitch tolerances (degrees). */
+    protected abstract double[][] getCellPitchMargins();
+
+    /** @return The closest simulated distance (meters). */
+    protected double getMinDistance() { return getGridDistances()[0]; }
+
+    /** @return The farthest simulated distance (meters). */
+    protected double getMaxDistance() { return getGridDistances()[getGridDistances().length - 1]; }
+
+    /** @return The lowest simulated radial velocity (m/s, positive = toward the target). */
+    protected double getMinRadialVelocity() { return getGridRadialVelocities()[0]; }
+
+    /** @return The highest simulated radial velocity (m/s, positive = toward the target). */
+    protected double getMaxRadialVelocity() { return getGridRadialVelocities()[getGridRadialVelocities().length - 1]; }
+
+    /**
+     * @return True if the polynomials can be trusted here: inside the sweep, in a grid cell where the
+     *         simulator found a shot. Elsewhere they extrapolate (a polynomial can return nonsense just past its
+     *         data), or there is no shot at all, so never shoot there.
      */
     public boolean isInRange(double distanceMeters, double radialVelocityMps) {
-        return distanceMeters >= getMinDistance() && distanceMeters <= getMaxDistance()
-                && radialVelocityMps >= getMinRadialVelocity() && radialVelocityMps <= getMaxRadialVelocity();
+        if (distanceMeters < getMinDistance() || distanceMeters > getMaxDistance()
+                || radialVelocityMps < getMinRadialVelocity() || radialVelocityMps > getMaxRadialVelocity()) {
+            return false;
+        }
+
+        String[] cells = getShotCells();
+        int i = gridCell(getGridDistances(), distanceMeters);
+        int j = gridCell(getGridRadialVelocities(), radialVelocityMps);
+        return i < cells.length && j < cells[i].length() && cells[i].charAt(j) == '1';
+    }
+
+    /** @return The fit-error margin for the grid cell holding this point, from the given per-cell table. */
+    private double cellMargin(double[][] margins, double distanceMeters, double radialVelocityMps) {
+        int i = gridCell(getGridDistances(), distanceMeters);
+        int j = gridCell(getGridRadialVelocities(), radialVelocityMps);
+        return i < margins.length && j < margins[i].length ? margins[i][j] : Double.POSITIVE_INFINITY;
+    }
+
+    /** @return The grid cell holding value: value lies between grid[i] and grid[i + 1]. */
+    private static int gridCell(double[] grid, double value) {
+        int i = 0;
+        while (i + 2 < grid.length && grid[i + 1] <= value) {
+            i++;
+        }
+        return i;
     }
 ${abstractMethods}
     // =========================================================================
@@ -443,11 +498,13 @@ ${abstractMethods}
         double idealPitchDeg = getTargetAngle(distanceMeters, radialVelocityMps);
         double idealVelocity = getVelocity(idealPitchDeg, distanceMeters, radialVelocityMps);
 
-        // Fetch the tolerance bounds (the size and tilt of the ellipse)
-        double velTolMinus = getToleranceVelNegative(idealPitchDeg, distanceMeters, radialVelocityMps);
-        double velTolPlus = getToleranceVelPositive(idealPitchDeg, distanceMeters, radialVelocityMps);
-        double angleTolMinus = getToleranceAngleNegative(idealPitchDeg, distanceMeters, radialVelocityMps);
-        double angleTolPlus = getToleranceAnglePositive(idealPitchDeg, distanceMeters, radialVelocityMps);
+        // Fetch the tolerance bounds (the size and tilt of the ellipse), minus this grid cell's fit error
+        double velMargin = cellMargin(getCellVelocityMargins(), distanceMeters, radialVelocityMps);
+        double pitchMargin = cellMargin(getCellPitchMargins(), distanceMeters, radialVelocityMps);
+        double velTolMinus = getToleranceVelNegative(idealPitchDeg, distanceMeters, radialVelocityMps) - velMargin;
+        double velTolPlus = getToleranceVelPositive(idealPitchDeg, distanceMeters, radialVelocityMps) - velMargin;
+        double angleTolMinus = getToleranceAngleNegative(idealPitchDeg, distanceMeters, radialVelocityMps) - pitchMargin;
+        double angleTolPlus = getToleranceAnglePositive(idealPitchDeg, distanceMeters, radialVelocityMps) - pitchMargin;
         double ellipseAngleRad = Math.toRadians(getToleranceEllipseAngle(idealPitchDeg, distanceMeters, radialVelocityMps));
 
         // Calculate how far off we are from the ideal center
@@ -546,7 +603,24 @@ ${abstractMethods}
   return code;
 }
 
-function buildGeneratedCode(models: any, sharedConfig: SharedConfig, totalPoints: number, range: SweepRange): string {
+/** A per-cell table as a Java array initialiser, one row per distance cell. */
+function javaTable(rows: number[][], distances: number[]): string {
+  return rows.map((row, i) => `            {${row.map((v) => v.toFixed(3)).join(", ")}}, // ${distances[i]} to ${distances[i + 1]} m`).join("\n");
+}
+
+/** Median and largest of a per-cell margin table, over the cells the robot shoots in. */
+function describeMargins(rows: number[][], cells: string[]): string {
+  const values = rows.flatMap((row, i) => row.filter((_, j) => cells[i]?.[j] === "1")).sort((a, b) => a - b);
+  if (values.length === 0) return "none";
+  return `median ${values[Math.floor(values.length / 2)].toFixed(3)}, largest ${values[values.length - 1].toFixed(3)}`;
+}
+
+function buildGeneratedCode(
+  models: any,
+  sharedConfig: SharedConfig,
+  totalPoints: number,
+  grid: SweepGrid,
+): string {
   const hasData = !!models.normal;
   const getEq = (m: any, d: number | null) => hasData ? generateEquation(m, d) : "0.0";
   const getD1 = (m: any, d: number | null, v: 'd' | 'vr') => hasData ? generateDerivativeEquation(m, d, v) : "0.0";
@@ -570,6 +644,9 @@ function buildGeneratedCode(models: any, sharedConfig: SharedConfig, totalPoints
       `\n//   * Target Impact Angle:  ${cost.targetImpactAngle}°`
     : "";
 
+  const shotCount = grid.shotCells.join("").split("").filter((c) => c === "1").length;
+  const cellCount = grid.shotCells.join("").length;
+
   let javaCode = `${BASE_PACKAGE}
 
 // THIS FILE IS AUTO-GENERATED BY THE SHOOTER SIMULATOR. DO NOT EDIT MANUALLY.
@@ -580,8 +657,14 @@ function buildGeneratedCode(models: any, sharedConfig: SharedConfig, totalPoints
 // Dataset Statistics:
 // - Total Simulated Points: ${totalPoints.toLocaleString()}
 // - Simulator Resolution:   ${resolutionDisplay}
-// - Valid Distance:         ${range.minDistance} to ${range.maxDistance} m
-// - Valid Radial Velocity:  ${range.minRadialVelocity} to ${range.maxRadialVelocity} m/s (positive = toward target)
+// - Valid Distance:         ${grid.distances[0]} to ${grid.distances[grid.distances.length - 1]} m
+// - Valid Radial Velocity:  ${grid.radialVelocities[0]} to ${grid.radialVelocities[grid.radialVelocities.length - 1]} m/s (positive = toward target)
+// - Grid Cells With Shot:   ${shotCount} of ${cellCount} (SHOT_CELLS below; never shoots in the others)
+//
+// Tolerances are reduced by the fit's error in each cell, measured against the simulator at its
+// corners and centre (CELL_*_MARGINS below):
+// - Velocity:               ${describeMargins(grid.cellVelocityMargins, grid.shotCells)} m/s
+// - Pitch:                  ${describeMargins(grid.cellPitchMargins, grid.shotCells)}°
 //
 // Environment & Target:
 // - Initial Height:         ${origin.initialY} m
@@ -615,16 +698,39 @@ public class GeneratedShooterModel extends ShootingModel {
     protected double getTargetRadius() { return ${sharedConfig.target.radius}; }
 
     @Override
-    protected double getMinDistance() { return ${range.minDistance}; }
+    protected double[] getGridDistances() { return GRID_DISTANCES; }
 
     @Override
-    protected double getMaxDistance() { return ${range.maxDistance}; }
+    protected double[] getGridRadialVelocities() { return GRID_RADIAL_VELOCITIES; }
 
     @Override
-    protected double getMinRadialVelocity() { return ${range.minRadialVelocity}; }
+    protected String[] getShotCells() { return SHOT_CELLS; }
 
     @Override
-    protected double getMaxRadialVelocity() { return ${range.maxRadialVelocity}; }
+    protected double[][] getCellVelocityMargins() { return CELL_VELOCITY_MARGINS; }
+
+    @Override
+    protected double[][] getCellPitchMargins() { return CELL_PITCH_MARGINS; }
+
+    private static final double[] GRID_DISTANCES = {${grid.distances.join(", ")}};
+
+    private static final double[] GRID_RADIAL_VELOCITIES = {${grid.radialVelocities.join(", ")}};
+
+    // One row per cell between consecutive distances, one character per cell between consecutive radial
+    // velocities: '1' = the simulator found a safe shot at its four corners and its centre.
+    private static final String[] SHOT_CELLS = {
+${grid.shotCells.map((row, i) => `            "${row}", // ${grid.distances[i]} to ${grid.distances[i + 1]} m`).join("\n")}
+    };
+
+    // Per cell (same layout): the fit's measured error, taken off the velocity tolerances (m/s).
+    private static final double[][] CELL_VELOCITY_MARGINS = {
+${javaTable(grid.cellVelocityMargins, grid.distances)}
+    };
+
+    // Per cell (same layout): the fit's measured error, taken off the pitch tolerances (degrees).
+    private static final double[][] CELL_PITCH_MARGINS = {
+${javaTable(grid.cellPitchMargins, grid.distances)}
+    };
 `;
 
   // Dynamically generate all kinematic equations based on VAR_KEYS
@@ -701,7 +807,7 @@ export default function CodeExporter({
   models,
   sharedConfig,
   datasetCounts,
-  sweepRange = EMPTY_RANGE,
+  sweepGrid = EMPTY_GRID,
 }: Props) {
   const [tab, setTab] = useState<Tab>("generated");
   const [copied, setCopied] = useState(false);
@@ -714,8 +820,8 @@ export default function CodeExporter({
   const codes = useMemo(() => ({
     preset: buildPresetCode(),
     model: buildAbstractModelCode(),
-    generated: buildGeneratedCode(models, sharedConfig, totalPoints, sweepRange),
-  }), [models, sharedConfig, totalPoints, sweepRange]);
+    generated: buildGeneratedCode(models, sharedConfig, totalPoints, sweepGrid),
+  }), [models, sharedConfig, totalPoints, sweepGrid]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(codes[tab]);
