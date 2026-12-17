@@ -1,0 +1,99 @@
+package com.shooting_simulator.simulation;
+
+import com.shooting_simulator.json.SimulationType;
+import com.shooting_simulator.simulation.records.PhysicalValues;
+import com.shooting_simulator.simulation.records.Sample;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import java.util.List;
+
+import static com.shooting_simulator.TestFixtures.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests the shot optimizers end to end with the frontend's default configuration.
+ *
+ * <p>The property tests check what must hold for any valid answer. The golden tests pin the exact
+ * answer at FAST resolution, so any change to the physics or the cost function shows up here.
+ * If you change those on purpose, re-run, check the new numbers make sense, and update the table.</p>
+ */
+class ChooserTest {
+
+    private static Trajectory best(SimulationType type, double distance, double radialVelocity) {
+        return type.create(shooterAt(distance, radialVelocity), target(), defaultBall(), balancedCost(), List.of(), "FAST")
+                .getBestTrajectory();
+    }
+
+    @ParameterizedTest(name = "{0} at d={1} m, vr={2} m/s")
+    @CsvSource({
+            "CENTER, 2, 0", "CENTER, 4, 0", "CENTER, 6, 0", "CENTER, 4, 1.5", "CENTER, 4, -1.5",
+            "OPTIMAL, 2, 0", "OPTIMAL, 4, 0", "OPTIMAL, 6, 0", "OPTIMAL, 4, 1.5", "OPTIMAL, 4, -1.5",
+    })
+    void bestShotIsAValidHit(SimulationType type, double distance, double radialVelocity) {
+        Trajectory t = best(type, distance, radialVelocity);
+        PhysicalValues hw = defaultBall();
+
+        assertNotNull(t, "a reachable target must produce a best shot");
+        if (type == SimulationType.CENTER) {
+            // CENTER aims at the middle; OPTIMAL deliberately lands between the near and far edges.
+            assertTrue(t.isHitTarget(), "CENTER's best shot must hit the target center");
+        }
+
+        double pitch = t.getInitialShootingVelocity().getAngle().getDegrees();
+        double speed = t.getInitialShootingVelocity().getNorm();
+        assertTrue(pitch >= hw.minAngle - 1e-6 && pitch <= hw.maxAngle + 1e-6, "pitch " + pitch + " outside pivot limits");
+        assertTrue(speed >= hw.minVel - 1e-6 && speed <= hw.maxVel + 1e-6, "speed " + speed + " outside flywheel limits");
+
+        Sample hit = t.getHitSample();
+        assertEquals(TARGET_HEIGHT, hit.getPosition().getY(), 1e-6);
+        assertTrue(Math.abs(hit.getPosition().getX()) <= TARGET_RADIUS, "landed " + hit.getPosition().getX() + " m from center");
+        double entryAngle = hit.getVelocity().getAngle().getDegrees();
+        assertTrue(entryAngle >= target().minHitAngle() && entryAngle <= target().maxHitAngle(),
+                "entry angle " + entryAngle + "° outside the allowed range");
+        assertTrue(hit.getTime() > 0);
+
+        Tolerance tol = t.getTolerance();
+        assertNotNull(tol, "the best shot must carry its tolerance window");
+        assertTrue(tol.getVelocityPositive() >= 0 && tol.getVelocityNegative() >= 0, tol.toString());
+        assertTrue(tol.getAnglePositive() >= 0 && tol.getAngleNegative() >= 0, tol.toString());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"CENTER", "OPTIMAL"})
+    void movingTowardTheTargetNeedsLessHorizontalExitSpeed(SimulationType type) {
+        // The robot's own motion supplies horizontal speed, so the shooter has to supply less.
+        double still = horizontalExitSpeed(best(type, 4, 0));
+        double approaching = horizontalExitSpeed(best(type, 4, 1.5));
+        double retreating = horizontalExitSpeed(best(type, 4, -1.5));
+
+        assertTrue(approaching < still, "approaching " + approaching + " vs still " + still);
+        assertTrue(retreating > still, "retreating " + retreating + " vs still " + still);
+    }
+
+    private static double horizontalExitSpeed(Trajectory t) {
+        return t.getInitialShootingVelocity().getX();
+    }
+
+    @ParameterizedTest(name = "{0} at d={1} m, vr={2} m/s")
+    @CsvSource({
+            // type,  d,  vr,   pitch°,  speed m/s, flight s
+            "CENTER,  2,  0,    68.6662, 6.6332, 0.8799",
+            "CENTER,  4,  0,    60.8408, 8.0570, 1.1115",
+            "CENTER,  6,  0,    56.4820, 9.4047, 1.2981",
+            "CENTER,  4,  1.5,  70.9800, 7.4425, 1.1116",
+            "CENTER,  4,  -1.5, 52.3624, 8.8854, 1.1116",
+            "OPTIMAL, 2,  0,    66.9574, 6.5512, 0.8308",
+            "OPTIMAL, 4,  0,    50.1375, 7.9331, 0.8458",
+            "OPTIMAL, 6,  0,    50.0365, 9.2464, 1.1212",
+            "OPTIMAL, 4,  1.5,  55.6834, 7.1424, 0.7776",
+            "OPTIMAL, 4,  -1.5, 50.0386, 8.8230, 1.0417",
+    })
+    void bestShotMatchesGoldenValues(SimulationType type, double distance, double radialVelocity,
+                                     double pitch, double speed, double flightTime) {
+        Trajectory t = best(type, distance, radialVelocity);
+        assertEquals(pitch, t.getInitialShootingVelocity().getAngle().getDegrees(), 0.01, "pitch °");
+        assertEquals(speed, t.getInitialShootingVelocity().getNorm(), 0.001, "exit speed m/s");
+        assertEquals(flightTime, t.getHitSample().getTime(), 0.001, "flight time s");
+    }
+}
