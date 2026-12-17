@@ -33,7 +33,7 @@ public class Trajectory {
     public Sample getPeakSample() {
         Sample peak = this.samples.get(0);
         for (Sample sample : this.samples) {
-            if (sample.getPosition().getY() > peak.getPosition().getY()) {
+            if (sample.getPosition().getY() >= peak.getPosition().getY()) {
                 peak = sample;
             } else {
                 break;

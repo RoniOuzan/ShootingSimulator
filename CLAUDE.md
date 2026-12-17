@@ -1,0 +1,103 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+An FRC shooter ballistics simulator. A Java backend simulates projectile trajectories (drag, spin, obstacles, shooter hardware limits) and searches for the best shot. A React frontend configures the simulation, visualizes results, and fits polynomial models that it exports as Java code for the robot.
+
+Two independent projects, no shared build:
+- `ShootingSimulator-Backend/`: Java 18, Maven (wrapper included), WebSocket server on `ws://localhost:8080`
+- `ShootingSimulator-Frontend/`: React 19 + TypeScript + Vite 8 (React Compiler enabled via Babel), Plotly + Recharts
+
+## Commands
+
+Everything is driven from the frontend folder (Windows; the scripts call `mvnw.cmd` and `start chrome`):
+
+```powershell
+cd ShootingSimulator-Frontend
+npm run dev          # backend (nodemon auto-recompiles on .java changes) + Vite + opens Chrome app window
+npm start            # Vite only (http://localhost:5173)
+npm run start:backend
+npm run build        # tsc -b && vite build (this is the type check)
+npm run lint         # eslint
+```
+
+`Start-App.bat` at the repo root runs `npm install` if needed, then `npm run dev`. It first runs `taskkill /F /IM java.exe`, which kills **every** Java process on the machine, not only the simulator.
+
+Backend alone:
+
+```powershell
+cd ShootingSimulator-Backend
+.\mvnw.cmd compile exec:java "-Dexec.mainClass=com.shooting_simulator.SimulatorServer"
+```
+
+The pom compiles for Java 18. `mvnw.cmd` uses `JAVA_HOME`, or `java` on PATH if that is unset, so either must point to JDK 18 or newer.
+
+### Backend tests (JUnit 5)
+
+```powershell
+cd ShootingSimulator-Backend
+.\mvnw.cmd test
+.\mvnw.cmd test "-Dtest=ChooserTest"                              # one class
+.\mvnw.cmd test "-Dtest=TrajectorySolverPhysicsTest#backspinLiftsTheBall"  # one method
+```
+
+- `TrajectorySolverPhysicsTest`: with no drag and no lift, the solver must match the closed-form parabola exactly. Also covers drag, spin, obstacles, hardware limits, and the sign of `radialVelocity` (positive means moving toward the target).
+- `ChooserTest`: property checks for both `SimulationType`s, plus **golden values** at FAST resolution. A deliberate change to the physics or the cost function will fail the golden table. Re-check the new numbers and update the table in the same change.
+- `ShootingModelTest`: runs the exported robot code in `robot/` with no simulator. Generated derivatives must match finite differences, and `getPreset` feedforward must match how its setpoints change over time.
+- `TestFixtures` holds the shared config, mirroring the frontend's `DEFAULT_CONFIG`.
+
+The frontend has no tests.
+
+## Architecture
+
+### Request/response protocol
+
+The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every message in both directions is `{ type, data }` (`json/BasePacket`).
+
+- `SimulatorServer.onMessage` sends each message to a thread pool; `PacketHandler` maps `type` to a `DataPacket` class, Gson-deserializes `data` into it, and calls `packet.handle(conn, server)`. The handler replies with `server.sendPacket(conn, type, payload)`.
+- Incoming types → reply types:
+  - `calculate` (SimulatorPacket) → `results`
+  - `optimal` (OptimalPacket) → `optimalResults`
+  - `sweep` (SweepPacket) → `sweepResults`
+  - `surface` (SurfacePacket) → `surfaceResults`
+  - Long sweeps also stream `progress` (`{progress, eta}`).
+- To add a request type, write a `DataPacket` in `json/`, register it in `PacketHandler.packetTypes`, and handle its reply type in `App.tsx` `onmessage`. Any non-`progress` reply clears the "calculating" state.
+- Packet fields are public and filled by Gson by name, so the JSON keys the frontend sends (built from `SharedConfig` in `types.ts`) must match the Java field and record-component names exactly. Enum-like values (`resolutionMode`, `simulationType`, `axis`, `shape`) are sent as strings and parsed with `valueOf`.
+- Gson customizations live in `util/json/JsonUtil`: polymorphic `Obstacle` (`ObstacleDeserializer` → `CircleObstacle`/`PolygonObstacle`), the `Map<Translation2d, Double>` serializer, and NaN/Infinity serialization.
+
+### Simulation core (`simulation/`)
+
+- `physics/TrajectorySolver` steps a single shot (exit velocity + pitch, plus the robot's `radialVelocity` added to vx) with `AerodynamicsModel` (drag and spin from `PhysicalValues`, shape from `ProjectileShape`). It records `Sample`s and marks a hit when the projectile enters the target box (`Resolution.targetTolerance`) within the allowed hit-angle range. It throws if the angle or velocity is outside the hardware limits.
+- `Chooser` (abstract) runs a golden-section search over pitch angle for each shot phase (`SHOT_PHASES`: high/lob vs. flat), minimizing `getCostAtAngle`. There are two implementations:
+  - `TrajectoryCenterChooser` aims at the target center and computes robustness (velocity/angle error sensitivity) and cost sweeps.
+  - `optimal/TrajectoryOptimalChooser` builds `TrajectoryCouple`s (the shots that just reach the near and far edges of the target) and optimizes over the velocity gap between them.
+- `SimulationType` (CENTER/OPTIMAL) is the factory the sweep packets use to choose a chooser per grid point.
+- Resolution presets (`CenterResolution`, `OptimalResolution`: FAST/BALANCED/ACCURATE/ORBIT) set the time step and the search tolerances. ORBIT is very slow.
+- `Tolerance` stores the asymmetric velocity/angle error window and the error-ellipse angle around the best shot.
+- Coordinates: 2D side view in meters. The target is around `target.center`; sweeps place the shooter at `x = -distance`.
+- **Radial velocity sign:** positive means the robot is moving *toward* the target. This holds in the simulator (added to +x) and in the exported robot code (`decomposeVelocity`). The rate of change of distance is therefore `-radialVelocity`, and the chain-rule feedforward in `ShootingModel` depends on that. Changing the convention on one side alone breaks the exported feedforward. `ShootingModelTest` catches that only when the backend `robot/` copies are kept in sync with the template.
+- `SurfacePacket` sweeps a (distance × radial velocity) grid with a parallel stream. Results are rounded to 3 decimals; points with no solution are `null`.
+- `SimulatorPacket` and `OptimalPacket` thin out trajectory samples and robustness points (`decimate`, stride 10) before sending.
+
+### Model export (frontend → robot code)
+
+`surface/SurfaceSweepView` fits multivariate polynomial regressions (`ml-regression-multivariate-linear`, features from `getPolynomialFeatures`) to the surface data. `surface/CodeExporter.tsx` contains string templates that generate `ShootingModel.java` and `GeneratedShooterModel.java`. The copies in the backend's `robot/` folder are output of that generator, kept for reference and tested by `ShootingModelTest`. They can lag behind the template, so the tests check the backend copy, not the current template. `GeneratedShooterModel.java` says DO NOT EDIT: change the template in `CodeExporter.tsx` instead. `GeneratedShooterProfile.java` in the root package is an older generated format and nothing references it.
+
+`util/math/geometry` and `util/math/interpolation` are WPILib-style copies (`Translation2d`, `Rotation2d`, `Pose2d`, …), so the generated code runs on the robot.
+
+### Frontend layout
+
+- `App.tsx` owns the socket, all result state, and `SharedConfig` (persisted to localStorage through `usePersistedState`). Changing `DEFAULT_CONFIG` has no effect for users who already have a saved config until they press reset in the sidebar.
+- `SharedConfigSidebar` edits the config shared by all four tabs. Each tab view builds its own request payload from it:
+  - `visualizer/` → `calculate`
+  - `optimal/` → `optimal`
+  - `sweep/` → `sweep`
+  - `surface/` → `surface`
+- Many payload and result types are `any`, so `npm run build` does not catch mismatches with the backend's JSON.
+
+## Gotchas
+
+- `ShootingSimulator-Backend/target/` is committed to git, so a backend compile changes tracked files.
+- Lombok is used (`@Getter`, `@AllArgsConstructor`), with an annotation-processor path set in `pom.xml`. An IDE needs the Lombok plugin.

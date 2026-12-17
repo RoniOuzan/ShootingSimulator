@@ -146,17 +146,20 @@ public class ShootingPreset {
 
     private final double flightTime;
 
-    // --- Tolerance Sweet Spot ---
-    private final double velToleranceMinus;
-    private final double velTolerancePlus;
-    private final double angleToleranceMinus;
-    private final double angleTolerancePlus;
-    private final double ellipseAngleDegrees;
+    private final double timestamp;
 
-    public Translation3d getTranslation3d() {
-        return new Translation3d(this.velocity,
-                new Rotation3d(0, -this.pitch.getRadians(), this.yaw.getRadians()));
+    public ShootingPreset() {
+        this(Rotation2d.kZero, Rotation2d.kZero, 0, 0, 0, 0, 0, 0);
     }
+
+    public ShootingPreset(Rotation2d pitch, Rotation2d yaw, double velocity, double timestamp) {
+        this(pitch, yaw, velocity, 0, 0, 0, 0, timestamp);
+    }
+
+   public Translation3d getTranslation3d() {
+       return new Translation3d(this.velocity,
+               new Rotation3d(0, -this.pitch.getRadians(), this.yaw.getRadians()));
+   }
 }`;
 }
 
@@ -263,7 +266,8 @@ ${abstractMethods}
             Translation2d origin,
             Translation2d originVelocity,
             Translation2d originAcceleration,
-            Translation2d target
+            Translation2d target,
+            double timestamp
     ) {
         double distanceMeters = origin.getDistance(target);
 
@@ -272,6 +276,7 @@ ${abstractMethods}
 
         double radialVelocityMps = decomposedVelocity.getX();
         double tangentialVelocityMps = decomposedVelocity.getY();
+
 
         double radialAccelerationMpsSq = decomposedAcceleration.getX();
         double tangentialAccelerationMpsSq = decomposedAcceleration.getY();
@@ -302,16 +307,17 @@ ${abstractMethods}
                 pitchVelRadPerSec,
                 yawVelocityRadPerSec,
                 flywheelAccelerationMpsSq,
-                flightTimeSeconds
+                flightTimeSeconds,
+                timestamp
         );
     }
 
-    
+
 
     // =========================================================================
     // TOLERANCE
     // =========================================================================
-    
+
     /**
      * Evaluates if the current physical shooter state will hit the target based on the generated kinematics.
      * * @param pitch The current physical pitch of the pivot.
@@ -404,6 +410,8 @@ ${abstractMethods}
             return false;
         }
 
+        System.out.println(Math.pow(xAligned / rx, 2) + Math.pow(yAligned / ry, 2));
+
         // Evaluate the core ellipse equation
         return Math.pow(xAligned / rx, 2) + Math.pow(yAligned / ry, 2) <= 1.0;
     }
@@ -416,14 +424,19 @@ ${abstractMethods}
         double dAngleDistanceRad = Math.toRadians(getAngleDerivativeDistance(distanceMeters, radialVelocityMps));
         double dAngleRadialVelocityRad = Math.toRadians(getAngleDerivativeRadialVelocity(distanceMeters, radialVelocityMps));
 
-        return (dAngleDistanceRad * radialVelocityMps) + (dAngleRadialVelocityRad * radialAccelerationMpsSq);
+        // Positive radial velocity means closing in, so distance shrinks: d(distance)/dt = -radialVelocity.
+        double distanceRateMps = -radialVelocityMps;
+
+        return (dAngleDistanceRad * distanceRateMps) + (dAngleRadialVelocityRad * radialAccelerationMpsSq);
     }
 
     private double getVelocityAcceleration(double pitch, double distanceMeters, double radialVelocityMps, double radialAccelerationMpsSq) {
         double dVelocityDistance = getVelocityDerivativeDistance(pitch, distanceMeters, radialVelocityMps);
         double dVelocityRadialVelocity = getVelocityDerivativeRadialVelocity(pitch, distanceMeters, radialVelocityMps);
 
-        return (dVelocityDistance * radialVelocityMps) + (dVelocityRadialVelocity * radialAccelerationMpsSq);
+        double distanceRateMps = -radialVelocityMps; // see getPitchVelocity
+
+        return (dVelocityDistance * distanceRateMps) + (dVelocityRadialVelocity * radialAccelerationMpsSq);
     }
 
     private double getYawVelocity(double distanceMeters, double radialVelocityMps, double tangentialVelocityMps, double tangentialAccelerationMpsSq, double flightTimeSeconds) {
@@ -436,7 +449,8 @@ ${abstractMethods}
         double driftDerivativeMps = tangentialAccelerationMpsSq * flightTimeSeconds;
 
         double denominator = (distanceMeters * distanceMeters) + (driftMeters * driftMeters);
-        double leadAdjustmentRate = ((driftMeters * radialVelocityMps) - (driftDerivativeMps * distanceMeters)) / denominator;
+        double distanceRateMps = -radialVelocityMps; // see getPitchVelocity
+        double leadAdjustmentRate = ((driftMeters * distanceRateMps) - (driftDerivativeMps * distanceMeters)) / denominator;
 
         return baseTrackingRate + leadAdjustmentRate;
     }
@@ -445,8 +459,8 @@ ${abstractMethods}
      * Decomposes a global field-relative vector into target-relative radial and tangential components.
      *
      * @return A Translation2d where:
-     * X = Radial component (Negative = towards target, Positive = away).
-     * Y = Tangential component (Positive = strafing left, Negative = strafing right).
+     *         X = Radial component (Positive = towards target, Negative = away), matching the simulator.
+     *         Y = Tangential component (Positive = strafing left, Negative = strafing right).
      */
     private static Translation2d decomposeVelocity(
             Translation2d origin,
@@ -458,9 +472,8 @@ ${abstractMethods}
 
         Translation2d standardRelativeVector = globalVector.rotateBy(angleToTarget.unaryMinus());
 
-        // Invert X to enforce the convention that moving towards the target decreases distance (negative velocity)
         return new Translation2d(
-                -standardRelativeVector.getX(),
+                standardRelativeVector.getX(),
                 standardRelativeVector.getY()
         );
     }

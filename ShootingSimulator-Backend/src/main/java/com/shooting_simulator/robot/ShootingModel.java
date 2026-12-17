@@ -317,14 +317,19 @@ public abstract class ShootingModel {
         double dAngleDistanceRad = Math.toRadians(getAngleDerivativeDistance(distanceMeters, radialVelocityMps));
         double dAngleRadialVelocityRad = Math.toRadians(getAngleDerivativeRadialVelocity(distanceMeters, radialVelocityMps));
 
-        return (dAngleDistanceRad * radialVelocityMps) + (dAngleRadialVelocityRad * radialAccelerationMpsSq);
+        // Positive radial velocity means closing in, so distance shrinks: d(distance)/dt = -radialVelocity.
+        double distanceRateMps = -radialVelocityMps;
+
+        return (dAngleDistanceRad * distanceRateMps) + (dAngleRadialVelocityRad * radialAccelerationMpsSq);
     }
 
     private double getVelocityAcceleration(double pitch, double distanceMeters, double radialVelocityMps, double radialAccelerationMpsSq) {
         double dVelocityDistance = getVelocityDerivativeDistance(pitch, distanceMeters, radialVelocityMps);
         double dVelocityRadialVelocity = getVelocityDerivativeRadialVelocity(pitch, distanceMeters, radialVelocityMps);
 
-        return (dVelocityDistance * radialVelocityMps) + (dVelocityRadialVelocity * radialAccelerationMpsSq);
+        double distanceRateMps = -radialVelocityMps; // see getPitchVelocity
+
+        return (dVelocityDistance * distanceRateMps) + (dVelocityRadialVelocity * radialAccelerationMpsSq);
     }
 
     private double getYawVelocity(double distanceMeters, double radialVelocityMps, double tangentialVelocityMps, double tangentialAccelerationMpsSq, double flightTimeSeconds) {
@@ -337,7 +342,8 @@ public abstract class ShootingModel {
         double driftDerivativeMps = tangentialAccelerationMpsSq * flightTimeSeconds;
 
         double denominator = (distanceMeters * distanceMeters) + (driftMeters * driftMeters);
-        double leadAdjustmentRate = ((driftMeters * radialVelocityMps) - (driftDerivativeMps * distanceMeters)) / denominator;
+        double distanceRateMps = -radialVelocityMps; // see getPitchVelocity
+        double leadAdjustmentRate = ((driftMeters * distanceRateMps) - (driftDerivativeMps * distanceMeters)) / denominator;
 
         return baseTrackingRate + leadAdjustmentRate;
     }
@@ -346,7 +352,7 @@ public abstract class ShootingModel {
      * Decomposes a global field-relative vector into target-relative radial and tangential components.
      *
      * @return A Translation2d where:
-     *         X = Radial component (Negative = towards target, Positive = away).
+     *         X = Radial component (Positive = towards target, Negative = away), matching the simulator.
      *         Y = Tangential component (Positive = strafing left, Negative = strafing right).
      */
     private static Translation2d decomposeVelocity(
@@ -359,9 +365,8 @@ public abstract class ShootingModel {
 
         Translation2d standardRelativeVector = globalVector.rotateBy(angleToTarget.unaryMinus());
 
-        // Invert X to enforce the convention that moving towards the target decreases distance (negative velocity)
         return new Translation2d(
-                -standardRelativeVector.getX(),
+                standardRelativeVector.getX(),
                 standardRelativeVector.getY()
         );
     }
