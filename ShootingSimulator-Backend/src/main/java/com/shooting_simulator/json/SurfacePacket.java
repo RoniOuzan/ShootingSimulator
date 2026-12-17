@@ -15,7 +15,9 @@ import java.util.stream.IntStream;
 
 public class SurfacePacket implements DataPacket {
 
-    public double initialY;
+    // Shooter height comes from origin.initialY, like the other packets. Its radialVelocity is
+    // ignored: the sweep sets its own radial velocity for every grid point.
+    public OriginParams origin;
 
     public TargetConfig target;
 
@@ -72,7 +74,7 @@ public class SurfacePacket implements DataPacket {
 
             double x = distances.get(dIdx);
             double radialVelocity = radialVels.get(rIdx);
-            Translation2d initialPos = new Translation2d(-x, this.initialY);
+            Translation2d initialPos = new Translation2d(-x, this.origin.initialY());
 
             calculatePoint(initialPos, radialVelocity,
                     angleData, velocityData, flightTimeData,

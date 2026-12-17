@@ -46,6 +46,7 @@ cd ShootingSimulator-Backend
 - `TrajectorySolverPhysicsTest`: with no drag and no lift, the solver must match the closed-form parabola exactly. Also covers drag, spin, obstacles, hardware limits, and the sign of `radialVelocity` (positive means moving toward the target).
 - `ChooserTest`: property checks for both `SimulationType`s, plus **golden values** at FAST resolution. A deliberate change to the physics or the cost function will fail the golden table. Re-check the new numbers and update the table in the same change.
 - `ShootingModelTest`: runs the exported robot code in `robot/` with no simulator. Generated derivatives must match finite differences, and `getPreset` feedforward must match how its setpoints change over time.
+- `SurfacePacketTest`: sends a surface request shaped exactly like the Surface tab's (the shooter height arrives as `origin.initialY`) and checks every grid point against the simulator run directly.
 - `TestFixtures` holds the shared config, mirroring the frontend's `DEFAULT_CONFIG`.
 
 The frontend has no tests.
@@ -83,7 +84,7 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
 
 ### Model export (frontend → robot code)
 
-`surface/SurfaceSweepView` fits multivariate polynomial regressions (`ml-regression-multivariate-linear`, features from `getPolynomialFeatures`) to the surface data. `surface/CodeExporter.tsx` contains string templates that generate `ShootingModel.java` and `GeneratedShooterModel.java`. The copies in the backend's `robot/` folder are output of that generator, kept for reference and tested by `ShootingModelTest`. They can lag behind the template, so the tests check the backend copy, not the current template. `GeneratedShooterModel.java` says DO NOT EDIT: change the template in `CodeExporter.tsx` instead. The export records the range the polynomials were fitted on (the bounding box of the valid sweep points, from `SurfaceSweepView`). `ShootingModel.getPreset` clamps distance and radial velocity to that range and sets `ShootingPreset.inRange = false` outside it, and `willHitTarget` returns false there. `GeneratedShooterProfile.java` in the root package is an older generated format and nothing references it.
+`surface/SurfaceSweepView` fits multivariate polynomial regressions (`ml-regression-multivariate-linear`, features from `getPolynomialFeatures`) to the surface data. `surface/CodeExporter.tsx` contains string templates that generate `ShootingModel.java` and `GeneratedShooterModel.java`. The copies in the backend's `robot/` folder are output of that generator, kept for reference and tested by `ShootingModelTest`. They can lag behind the template, so the tests check the backend copy, not the current template. `GeneratedShooterModel.java` says DO NOT EDIT: change the template in `CodeExporter.tsx` instead. The export records the range the polynomials were fitted on (the bounding box of the valid sweep points, from `SurfaceSweepView`). `ShootingModel.getPreset` clamps distance and radial velocity to that range and sets `ShootingPreset.inRange = false` outside it, and `willHitTarget` returns false there. It also holds the pitch within the pivot limits (`getMinAngle`/`getMaxAngle`), with no pitch feedforward while it is held. `GeneratedShooterProfile.java` in the root package is an older generated format and nothing references it.
 
 `util/math/geometry` and `util/math/interpolation` are WPILib-style copies (`Translation2d`, `Rotation2d`, `Pose2d`, …), so the generated code runs on the robot.
 
@@ -99,5 +100,4 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
 
 ## Gotchas
 
-- `ShootingSimulator-Backend/target/` is committed to git, so a backend compile changes tracked files.
 - Lombok is used (`@Getter`, `@AllArgsConstructor`), with an annotation-processor path set in `pom.xml`. An IDE needs the Lombok plugin.

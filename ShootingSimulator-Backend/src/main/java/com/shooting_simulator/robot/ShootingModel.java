@@ -211,13 +211,16 @@ public abstract class ShootingModel {
         double distanceRateMps = distanceMeters == realDistanceMeters ? realDistanceRateMps : 0;
         double radialAccelerationMpsSq = radialVelocityMps == realRadialVelocityMps ? decomposedAcceleration.getX() : 0;
 
-        // Calculate Base Targets
-        double pitchDegrees = getAngle(distanceMeters, radialVelocityMps);
+        // Calculate Base Targets. The pitch is held at the pivot limit when the polynomial asks for more.
+        double rawPitchDegrees = getAngle(distanceMeters, radialVelocityMps);
+        double pitchDegrees = getTargetAngle(distanceMeters, radialVelocityMps);
+        boolean pitchHeld = pitchDegrees != rawPitchDegrees;
         double flywheelVelocityMps = getVelocity(pitchDegrees, distanceMeters, radialVelocityMps);
         double flightTimeSeconds = getFlightTime(pitchDegrees, distanceMeters, radialVelocityMps);
 
         // Multivariable Chain Rule for Time Derivatives (d/dt)
-        double pitchVelRadPerSec = getPitchVelocity(distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
+        // A pitch held at the pivot limit doesn't move, so it gets no feedforward.
+        double pitchVelRadPerSec = pitchHeld ? 0 : getPitchVelocity(distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
         double flywheelAccelerationMpsSq = getVelocityAcceleration(pitchDegrees, distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
 
         // Tangential Yaw Calculation (Isolating lateral drift). Yaw is pure geometry, so it uses the real distance.
@@ -315,7 +318,7 @@ public abstract class ShootingModel {
 
     private boolean isPitchAndVelocityInTolerance(Rotation2d pitch, double velocity, double distanceMeters, double radialVelocityMps) {
         // Calculate the exact center of the sweet spot for this distance
-        double idealPitchDeg = getAngle(distanceMeters, radialVelocityMps);
+        double idealPitchDeg = getTargetAngle(distanceMeters, radialVelocityMps);
         double idealVelocity = getVelocity(idealPitchDeg, distanceMeters, radialVelocityMps);
 
         // Fetch the tolerance bounds (the size and tilt of the ellipse)
@@ -382,6 +385,11 @@ public abstract class ShootingModel {
         double leadAdjustmentRate = ((driftMeters * distanceRateMps) - (driftDerivativeMps * distanceMeters)) / denominator;
 
         return baseTrackingRate + leadAdjustmentRate;
+    }
+
+    /** The optimal pitch, held within the pivot's limits (getAngle alone can ask for more than the pivot can reach). */
+    private double getTargetAngle(double distanceMeters, double radialVelocityMps) {
+        return clamp(getAngle(distanceMeters, radialVelocityMps), getMinAngle(), getMaxAngle());
     }
 
     private static double clamp(double value, double min, double max) {
