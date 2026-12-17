@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Maven build output
+ShootingSimulator-Backend/target/

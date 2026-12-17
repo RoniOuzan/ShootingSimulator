@@ -470,8 +470,6 @@ ${abstractMethods}
             return false;
         }
 
-        System.out.println(Math.pow(xAligned / rx, 2) + Math.pow(yAligned / ry, 2));
-
         // Evaluate the core ellipse equation
         return Math.pow(xAligned / rx, 2) + Math.pow(yAligned / ry, 2) <= 1.0;
     }

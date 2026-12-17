@@ -100,5 +100,4 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
 
 ## Gotchas
 
-- `ShootingSimulator-Backend/target/` is committed to git, so a backend compile changes tracked files.
 - Lombok is used (`@Getter`, `@AllArgsConstructor`), with an annotation-processor path set in `pom.xml`. An IDE needs the Lombok plugin.
