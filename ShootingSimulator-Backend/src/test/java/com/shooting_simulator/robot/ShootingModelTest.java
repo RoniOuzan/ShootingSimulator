@@ -74,15 +74,16 @@ class ShootingModelTest {
 
     @Test
     void beyondMaxDistanceHoldsTheEdgeSetpointsWithNoDistanceFeedforward() {
-        // 10 m out (range ends at 8 m) and backing away at 1 m/s.
+        // 10 m out (range ends at 8 m) and closing in at 2 m/s. Chosen so the pitch (59.7 deg at 8 m)
+        // is inside the pivot limits, so only the range clamp is being tested here.
         Translation2d farAway = new Translation2d(-5, 0);
-        Translation2d backingAway = new Translation2d(-1, 0);
-        ShootingPreset p = model.getPreset(farAway, backingAway, new Translation2d(), TARGET);
-        ShootingPreset edge = model.getPreset(new Translation2d(-3, 0), backingAway, new Translation2d(), TARGET);
+        Translation2d closingIn = new Translation2d(2, 0);
+        ShootingPreset p = model.getPreset(farAway, closingIn, new Translation2d(), TARGET);
+        ShootingPreset edge = model.getPreset(new Translation2d(-3, 0), closingIn, new Translation2d(), TARGET);
 
         assertFalse(p.isInRange());
         assertTrue(edge.isInRange(), "exactly at the edge is still in range");
-        assertEquals(model.getAngle(model.getMaxDistance(), -1), p.getPitch().getDegrees(), 1e-9);
+        assertEquals(model.getAngle(model.getMaxDistance(), 2), p.getPitch().getDegrees(), 1e-9);
         assertEquals(edge.getPitch().getDegrees(), p.getPitch().getDegrees(), 1e-9);
         assertEquals(edge.getVelocity(), p.getVelocity(), 1e-9);
         assertEquals(0, p.getDPitch(), 1e-12, "held setpoints don't move, so no pitch feedforward");
@@ -92,16 +93,37 @@ class ShootingModelTest {
 
     @Test
     void tooFastHoldsTheEdgeSpeedButKeepsTheDistanceFeedforward() {
-        // 4 m out, closing in at 6 m/s (range ends at 4 m/s) and still accelerating.
-        Translation2d origin = new Translation2d(1, 0);
+        // 6 m out, closing in at 6 m/s (range ends at 4 m/s) and still accelerating. Chosen so the pitch
+        // (77.9 deg at 4 m/s) is inside the pivot limits, so only the range clamp is being tested here.
+        Translation2d origin = new Translation2d(-1, 0);
         ShootingPreset p = model.getPreset(origin, new Translation2d(6, 0), new Translation2d(1, 0), TARGET);
 
         assertFalse(p.isInRange());
-        assertEquals(model.getAngle(4, model.getMaxRadialVelocity()), p.getPitch().getDegrees(), 1e-9);
+        assertEquals(model.getAngle(6, model.getMaxRadialVelocity()), p.getPitch().getDegrees(), 1e-9);
 
         // Distance is in range and really shrinking at 6 m/s; the clamped speed contributes nothing.
-        double expectedPitchRate = Math.toRadians(model.getAngleDerivativeDistance(4, model.getMaxRadialVelocity())) * -6;
+        double expectedPitchRate = Math.toRadians(model.getAngleDerivativeDistance(6, model.getMaxRadialVelocity())) * -6;
         assertEquals(expectedPitchRate, p.getDPitch(), 1e-12);
+    }
+
+    // ── Pivot limits: the pitch setpoint must stay within what the pivot can reach ──────────────
+
+    @Test
+    void pitchAboveThePivotLimitIsHeldAtTheLimit() {
+        // 3 m out, closing in at 2 m/s while still accelerating: the raw angle polynomial asks for more than the max.
+        Translation2d origin = new Translation2d(2, 0);
+        Translation2d closingIn = new Translation2d(2, 0);
+        assertTrue(model.getAngle(3, 2) > model.getMaxAngle(), "test point must be past the pivot limit, raw angle was " + model.getAngle(3, 2));
+
+        ShootingPreset p = model.getPreset(origin, closingIn, new Translation2d(0.5, 0), TARGET);
+
+        assertEquals(model.getMaxAngle(), p.getPitch().getDegrees(), 1e-9, "pitch held at the pivot limit");
+        assertEquals(model.getVelocityMaxAngle(3, 2), p.getVelocity(), 1e-9, "flywheel speed for the pitch actually used");
+        assertEquals(0, p.getDPitch(), 1e-12, "a held pitch doesn't move, so no pitch feedforward");
+        assertTrue(p.isInRange(), "distance and speed are inside the fitted sweep");
+
+        assertTrue(model.willHitTarget(p.getPitch(), p.getYaw(), p.getVelocity(), origin, closingIn, TARGET, 0.5),
+                "aiming exactly at the held setpoints must count as a hit");
     }
 
     @Test
