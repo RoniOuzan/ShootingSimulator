@@ -131,10 +131,11 @@ class WillHitTargetTest {
         @Override protected double getMaxAngle() { return limits.maxAngle; }
         @Override protected double getMinAngle() { return limits.minAngle; }
         @Override protected double getTargetRadius() { return TARGET_RADIUS; }
-        @Override protected double getMinDistance() { return 0; }
-        @Override protected double getMaxDistance() { return 100; }
-        @Override protected double getMinRadialVelocity() { return -100; }
-        @Override protected double getMaxRadialVelocity() { return 100; }
+        @Override protected double[] getGridDistances() { return new double[]{0, 100}; }
+        @Override protected double[] getGridRadialVelocities() { return new double[]{-100, 100}; }
+        @Override protected String[] getShotCells() { return new String[]{"1"}; }
+        @Override protected double[][] getCellVelocityMargins() { return new double[][]{{0}}; }
+        @Override protected double[][] getCellPitchMargins() { return new double[][]{{0}}; }
 
         @Override public double getAngle(double d, double vr) { return pitch; }
         @Override public double getAngleDerivativeDistance(double d, double vr) { return 0; }

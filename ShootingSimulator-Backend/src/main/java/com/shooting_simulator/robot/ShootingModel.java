@@ -22,25 +22,72 @@ public abstract class ShootingModel {
     // VALID RANGE (the sweep the polynomials were fitted on)
     // =========================================================================
 
-    /** @return The closest simulated distance (meters). */
-    protected abstract double getMinDistance();
+    /** @return The simulated distances (meters), in increasing order. */
+    protected abstract double[] getGridDistances();
 
-    /** @return The farthest simulated distance (meters). */
-    protected abstract double getMaxDistance();
-
-    /** @return The lowest simulated radial velocity (m/s, positive = toward the target). */
-    protected abstract double getMinRadialVelocity();
-
-    /** @return The highest simulated radial velocity (m/s, positive = toward the target). */
-    protected abstract double getMaxRadialVelocity();
+    /** @return The simulated radial velocities (m/s, positive = toward the target), in increasing order. */
+    protected abstract double[] getGridRadialVelocities();
 
     /**
-     * @return True if the polynomials were fitted on this point. Outside it they extrapolate,
-     *         and a polynomial can return nonsense just past the edge of its data.
+     * @return Which grid cells the robot may shoot in: one string per cell between consecutive grid distances,
+     *         one character per cell between consecutive grid radial velocities. '1' if the simulator found a
+     *         shot that still hits with the hardware error at all four corners of the cell and at its centre.
+     */
+    protected abstract String[] getShotCells();
+
+    /**
+     * @return Per grid cell (same layout as getShotCells), how far the fitted setpoint and tolerances are off
+     *         in that cell, measured against the simulator at its corners and centre: taken off the velocity
+     *         tolerances (m/s).
+     */
+    protected abstract double[][] getCellVelocityMargins();
+
+    /** @return The same, taken off the pitch tolerances (degrees). */
+    protected abstract double[][] getCellPitchMargins();
+
+    /** @return The closest simulated distance (meters). */
+    protected double getMinDistance() { return getGridDistances()[0]; }
+
+    /** @return The farthest simulated distance (meters). */
+    protected double getMaxDistance() { return getGridDistances()[getGridDistances().length - 1]; }
+
+    /** @return The lowest simulated radial velocity (m/s, positive = toward the target). */
+    protected double getMinRadialVelocity() { return getGridRadialVelocities()[0]; }
+
+    /** @return The highest simulated radial velocity (m/s, positive = toward the target). */
+    protected double getMaxRadialVelocity() { return getGridRadialVelocities()[getGridRadialVelocities().length - 1]; }
+
+    /**
+     * @return True if the polynomials can be trusted here: inside the sweep, in a grid cell where the
+     *         simulator found a shot. Elsewhere they extrapolate (a polynomial can return nonsense just past its
+     *         data), or there is no shot at all, so never shoot there.
      */
     public boolean isInRange(double distanceMeters, double radialVelocityMps) {
-        return distanceMeters >= getMinDistance() && distanceMeters <= getMaxDistance()
-                && radialVelocityMps >= getMinRadialVelocity() && radialVelocityMps <= getMaxRadialVelocity();
+        if (distanceMeters < getMinDistance() || distanceMeters > getMaxDistance()
+                || radialVelocityMps < getMinRadialVelocity() || radialVelocityMps > getMaxRadialVelocity()) {
+            return false;
+        }
+
+        String[] cells = getShotCells();
+        int i = gridCell(getGridDistances(), distanceMeters);
+        int j = gridCell(getGridRadialVelocities(), radialVelocityMps);
+        return i < cells.length && j < cells[i].length() && cells[i].charAt(j) == '1';
+    }
+
+    /** @return The fit-error margin for the grid cell holding this point, from the given per-cell table. */
+    private double cellMargin(double[][] margins, double distanceMeters, double radialVelocityMps) {
+        int i = gridCell(getGridDistances(), distanceMeters);
+        int j = gridCell(getGridRadialVelocities(), radialVelocityMps);
+        return i < margins.length && j < margins[i].length ? margins[i][j] : Double.POSITIVE_INFINITY;
+    }
+
+    /** @return The grid cell holding value: value lies between grid[i] and grid[i + 1]. */
+    private static int gridCell(double[] grid, double value) {
+        int i = 0;
+        while (i + 2 < grid.length && grid[i + 1] <= value) {
+            i++;
+        }
+        return i;
     }
 
     // =========================================================================
@@ -321,11 +368,13 @@ public abstract class ShootingModel {
         double idealPitchDeg = getTargetAngle(distanceMeters, radialVelocityMps);
         double idealVelocity = getVelocity(idealPitchDeg, distanceMeters, radialVelocityMps);
 
-        // Fetch the tolerance bounds (the size and tilt of the ellipse)
-        double velTolMinus = getToleranceVelNegative(idealPitchDeg, distanceMeters, radialVelocityMps);
-        double velTolPlus = getToleranceVelPositive(idealPitchDeg, distanceMeters, radialVelocityMps);
-        double angleTolMinus = getToleranceAngleNegative(idealPitchDeg, distanceMeters, radialVelocityMps);
-        double angleTolPlus = getToleranceAnglePositive(idealPitchDeg, distanceMeters, radialVelocityMps);
+        // Fetch the tolerance bounds (the size and tilt of the ellipse), minus this grid cell's fit error
+        double velMargin = cellMargin(getCellVelocityMargins(), distanceMeters, radialVelocityMps);
+        double pitchMargin = cellMargin(getCellPitchMargins(), distanceMeters, radialVelocityMps);
+        double velTolMinus = getToleranceVelNegative(idealPitchDeg, distanceMeters, radialVelocityMps) - velMargin;
+        double velTolPlus = getToleranceVelPositive(idealPitchDeg, distanceMeters, radialVelocityMps) - velMargin;
+        double angleTolMinus = getToleranceAngleNegative(idealPitchDeg, distanceMeters, radialVelocityMps) - pitchMargin;
+        double angleTolPlus = getToleranceAnglePositive(idealPitchDeg, distanceMeters, radialVelocityMps) - pitchMargin;
         double ellipseAngleRad = Math.toRadians(getToleranceEllipseAngle(idealPitchDeg, distanceMeters, radialVelocityMps));
 
         // Calculate how far off we are from the ideal center

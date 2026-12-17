@@ -48,6 +48,31 @@ public class SurfacePacket implements DataPacket {
                 .map(rv -> Math.round(rv * 100.0) / 100.0)
                 .boxed().toList();
 
+        // The centre of every grid cell: the points furthest from the data the polynomials are fitted on.
+        // They are never fitted on; the frontend uses them to measure the fit's error where the robot uses it.
+        List<Double> centerDistances = midpoints(distances);
+        List<Double> centerRadialVels = midpoints(radialVels);
+
+        Progress progress = new Progress(conn, server,
+                distances.size() * radialVels.size() + centerDistances.size() * centerRadialVels.size());
+
+        SurfacePayload grid = sweep(distances, radialVels, progress);
+        SurfacePayload centers = sweep(centerDistances, centerRadialVels, progress);
+
+        System.out.println("Simulation Complete. Success rate: " + progress.successCount.get() + "/" + progress.totalSteps
+                + " (grid and cell centres)");
+
+        server.sendPacket(conn, "surfaceResults", grid.withCellCenters(centers));
+    }
+
+    private static List<Double> midpoints(List<Double> axis) {
+        return IntStream.range(0, axis.size() - 1)
+                .mapToDouble(i -> Math.round((axis.get(i) + axis.get(i + 1)) / 2 * 1000.0) / 1000.0)
+                .boxed().toList();
+    }
+
+    /** Solves every (distance, radial velocity) pair; points with no shot are null. */
+    private SurfacePayload sweep(List<Double> distances, List<Double> radialVels, Progress progress) {
         int numRadialVels = radialVels.size();
         int numDistances = distances.size();
 
@@ -61,14 +86,7 @@ public class SurfacePacket implements DataPacket {
         Double[][] velTolNegData = new Double[numDistances][numRadialVels];
         Double[][] ellipseAngleData = new Double[numDistances][numRadialVels];
 
-        TargetAxis axis = target.axis();
-        int totalSteps = numDistances * numRadialVels;
-        AtomicInteger currentStep = new AtomicInteger(0);
-        AtomicInteger lastReportedProgress = new AtomicInteger(-1);
-        AtomicInteger successCount = new AtomicInteger(0);
-        long startTimeMs = System.currentTimeMillis();
-
-        IntStream.range(0, totalSteps).parallel().forEach(step -> {
+        IntStream.range(0, numDistances * numRadialVels).parallel().forEach(step -> {
             int dIdx = step / numRadialVels;
             int rIdx = step % numRadialVels;
 
@@ -79,9 +97,42 @@ public class SurfacePacket implements DataPacket {
             calculatePoint(initialPos, radialVelocity,
                     angleData, velocityData, flightTimeData,
                     angTolPosData, angTolNegData, velTolPosData, velTolNegData, ellipseAngleData,
-                    dIdx, rIdx, successCount);
+                    dIdx, rIdx, progress.successCount);
 
-            // ... Progress tracking (no changes needed) ...
+            progress.stepDone();
+        });
+
+        return new SurfacePayload(
+                distances, radialVels,
+                toLists(angleData), toLists(velocityData), toLists(flightTimeData),
+                toLists(angTolPosData), toLists(angTolNegData),
+                toLists(velTolPosData), toLists(velTolNegData),
+                toLists(ellipseAngleData),
+                null
+        );
+    }
+
+    private static List<List<Double>> toLists(Double[][] data) {
+        return Arrays.stream(data).map(Arrays::asList).collect(Collectors.toList());
+    }
+
+    /** Streams "progress" packets (percent done and ETA) across both sweeps. */
+    private static class Progress {
+        private final WebSocket conn;
+        private final SimulatorServer server;
+        private final int totalSteps;
+        private final long startTimeMs = System.currentTimeMillis();
+        private final AtomicInteger currentStep = new AtomicInteger(0);
+        private final AtomicInteger lastReportedProgress = new AtomicInteger(-1);
+        private final AtomicInteger successCount = new AtomicInteger(0);
+
+        Progress(WebSocket conn, SimulatorServer server, int totalSteps) {
+            this.conn = conn;
+            this.server = server;
+            this.totalSteps = totalSteps;
+        }
+
+        void stepDone() {
             int completed = currentStep.incrementAndGet();
             int progress = (int) (((double) completed / totalSteps) * 100);
 
@@ -96,28 +147,7 @@ public class SurfacePacket implements DataPacket {
                     }
                 }
             }
-        });
-
-        System.out.println("Simulation Complete. Success rate: " + successCount.get() + "/" + totalSteps);
-
-        // Convert arrays to List<List<Double>> for payload
-        List<List<Double>> angleMatrix = Arrays.stream(angleData).map(Arrays::asList).collect(Collectors.toList());
-        List<List<Double>> velocityMatrix = Arrays.stream(velocityData).map(Arrays::asList).collect(Collectors.toList());
-        List<List<Double>> flightTimeMatrix = Arrays.stream(flightTimeData).map(Arrays::asList).collect(Collectors.toList());
-        List<List<Double>> angTolPosMatrix = Arrays.stream(angTolPosData).map(Arrays::asList).collect(Collectors.toList());
-        List<List<Double>> angTolNegMatrix = Arrays.stream(angTolNegData).map(Arrays::asList).collect(Collectors.toList());
-        List<List<Double>> velTolPosMatrix = Arrays.stream(velTolPosData).map(Arrays::asList).collect(Collectors.toList());
-        List<List<Double>> velTolNegMatrix = Arrays.stream(velTolNegData).map(Arrays::asList).collect(Collectors.toList());
-        List<List<Double>> ellipseAngleMatrix = Arrays.stream(ellipseAngleData).map(Arrays::asList).collect(Collectors.toList());
-
-        SurfacePayload payload = new SurfacePayload(
-                distances, radialVels,
-                angleMatrix, velocityMatrix, flightTimeMatrix,
-                angTolPosMatrix, angTolNegMatrix,
-                velTolPosMatrix, velTolNegMatrix,
-                ellipseAngleMatrix
-        );
-        server.sendPacket(conn, "surfaceResults", payload);
+        }
     }
 
     private void calculatePoint(Translation2d initialPos, double radialVelocity,
@@ -158,8 +188,16 @@ public class SurfacePacket implements DataPacket {
             List<List<Double>> angleMatrix, List<List<Double>> velocityMatrix, List<List<Double>> flightTimeMatrix,
             List<List<Double>> toleranceAnglePositiveMatrix, List<List<Double>> toleranceAngleNegativeMatrix,
             List<List<Double>> toleranceVelPositiveMatrix, List<List<Double>> toleranceVelNegativeMatrix,
-            List<List<Double>> toleranceEllipseAngleMatrix
-    ) {}
+            List<List<Double>> toleranceEllipseAngleMatrix,
+            // The same, solved at the centre of every grid cell (null inside cellCenters itself)
+            SurfacePayload cellCenters
+    ) {
+        SurfacePayload withCellCenters(SurfacePayload centers) {
+            return new SurfacePayload(distances, radialVels, angleMatrix, velocityMatrix, flightTimeMatrix,
+                    toleranceAnglePositiveMatrix, toleranceAngleNegativeMatrix,
+                    toleranceVelPositiveMatrix, toleranceVelNegativeMatrix, toleranceEllipseAngleMatrix, centers);
+        }
+    }
 
     public record SweepBounds(double minDist, double maxDist, double distStep, double minRadialVel, double maxRadialVel, double radialVelStep) {}
 

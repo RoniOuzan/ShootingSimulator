@@ -7,7 +7,7 @@ import type { SharedConfig, SimulationType } from "../types";
 import CodeExporter, {
   getPolynomialFeatures,
   type ModelState,
-  type SweepRange,
+  type SweepGrid,
 } from "./CodeExporter";
 import SurfaceSweepCharts from "./SurfaceSweepCharts";
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
@@ -82,6 +82,114 @@ function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max"): ModelSt
     }
   }
   return result;
+}
+
+const TOLERANCE_KEYS = ["toleranceVelPositive", "toleranceVelNegative", "toleranceAnglePositive", "toleranceAngleNegative"];
+
+type Regime = "normal" | "min" | "max";
+
+/** A surface sweep result: its axes, one matrix per output (null where there was no shot), and the cell centres. */
+interface SweepData {
+  distances: number[];
+  radialVels: number[];
+  cellCenters?: SweepData | null;
+  [matrixKey: string]: unknown;
+}
+
+/** The simulator's values at one point, or null if it found no shot there. */
+function readPoint(data: SweepData | null | undefined, i: number, j: number): Record<string, number> | null {
+  const outputs: Record<string, number> = {};
+  for (const key of VAR_KEYS) {
+    const matrix = data?.[TARGET_VARIABLES[key].matrixKey] as (number | null)[][] | undefined;
+    const val = matrix?.[i]?.[j];
+    if (typeof val !== "number") return null;
+    outputs[key] = val;
+  }
+  return outputs;
+}
+
+/** A shot the robot may use: the simulator found one, and it still hits with the hardware error (nonzero tolerance). */
+function isSafeShot(outputs: Record<string, number> | null): boolean {
+  return outputs !== null && TOLERANCE_KEYS.every((key) => outputs[key] > 0);
+}
+
+/** The robot may shoot in grid cell (i, j): a safe shot at all four corners and at the centre. */
+function isShotCell(surfaceData: SweepData, i: number, j: number): boolean {
+  const corners = [readPoint(surfaceData, i, j), readPoint(surfaceData, i + 1, j),
+    readPoint(surfaceData, i, j + 1), readPoint(surfaceData, i + 1, j + 1)];
+  return corners.every(isSafeShot) && isSafeShot(readPoint(surfaceData.cellCenters, i, j));
+}
+
+function predict(modelState: ModelState, key: string, d: number, vr: number): number | null {
+  const model = modelState.models[key];
+  const degree = modelState.degrees[key];
+  if (!model || degree === null) return null;
+  return model.predict([getPolynomialFeatures(d, vr, degree).features])[0][0];
+}
+
+/**
+ * How much the exported code's tolerance ellipse overshoots the real one at a point, along the velocity axis
+ * (m/s) and the pitch axis (degrees). Computes what the exported ShootingModel computes there (the same pitch
+ * clamp and regime choice) and compares it with the simulator: the robot's ellipse is centred on its fitted
+ * setpoint, so the setpoint error eats into the tolerance along both axes, and the fitted tolerance itself
+ * can be too wide.
+ */
+function fitErrorAt(
+  models: Record<Regime, ModelState>, minAngle: number, maxAngle: number,
+  d: number, vr: number, truth: Record<string, number>,
+): { velocity: number; pitch: number } {
+  const rawPitch = predict(models.normal, "angle", d, vr);
+  if (rawPitch === null) return { velocity: Infinity, pitch: Infinity };
+  const pitch = Math.min(maxAngle, Math.max(minAngle, rawPitch));
+  const regime: Regime = pitch <= minAngle ? "min" : pitch >= maxAngle ? "max" : "normal";
+  const speed = predict(models[regime], "velocity", d, vr);
+  if (speed === null) return { velocity: Infinity, pitch: Infinity };
+
+  const pitchError = Math.abs(pitch - truth.angle);
+  const speedError = Math.abs(speed - truth.velocity);
+  const tilt = (truth.toleranceEllipseAngle * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(tilt)), sin = Math.abs(Math.sin(tilt));
+  const tooWide = (key: string) => (predict(models[regime], key, d, vr) ?? 0) - truth[key];
+
+  return {
+    velocity: speedError * cos + pitchError * sin + Math.max(tooWide("toleranceVelPositive"), tooWide("toleranceVelNegative")),
+    pitch: pitchError * cos + speedError * sin + Math.max(tooWide("toleranceAnglePositive"), tooWide("toleranceAngleNegative")),
+  };
+}
+
+/**
+ * Per grid cell, the largest fit error at its four corners and its centre (which the fit never saw), rounded
+ * up: the robot takes these off its tolerances in that cell. Cells the robot never shoots in get 0.
+ */
+function computeCellMargins(surfaceData: SweepData, models: Record<Regime, ModelState>, minAngle: number, maxAngle: number) {
+  const { distances, radialVels } = surfaceData;
+  const velocity: number[][] = [];
+  const pitch: number[][] = [];
+
+  for (let i = 0; i + 1 < distances.length; i++) {
+    velocity.push([]);
+    pitch.push([]);
+    for (let j = 0; j + 1 < radialVels.length; j++) {
+      let worstVelocity = 0, worstPitch = 0;
+      if (isShotCell(surfaceData, i, j)) {
+        const points: [number, number, Record<string, number> | null][] = [
+          [distances[i], radialVels[j], readPoint(surfaceData, i, j)],
+          [distances[i + 1], radialVels[j], readPoint(surfaceData, i + 1, j)],
+          [distances[i], radialVels[j + 1], readPoint(surfaceData, i, j + 1)],
+          [distances[i + 1], radialVels[j + 1], readPoint(surfaceData, i + 1, j + 1)],
+          [surfaceData.cellCenters!.distances[i], surfaceData.cellCenters!.radialVels[j], readPoint(surfaceData.cellCenters, i, j)],
+        ];
+        for (const [d, vr, truth] of points) {
+          const error = fitErrorAt(models, minAngle, maxAngle, d, vr, truth!);
+          worstVelocity = Math.max(worstVelocity, error.velocity);
+          worstPitch = Math.max(worstPitch, error.pitch);
+        }
+      }
+      velocity[i].push(isFinite(worstVelocity) ? Math.ceil(worstVelocity * 1000) / 1000 : 99);
+      pitch[i].push(isFinite(worstPitch) ? Math.ceil(worstPitch * 1000) / 1000 : 99);
+    }
+  }
+  return { velocity, pitch };
 }
 
 function computeRegimeValidation(
@@ -193,26 +301,27 @@ export default function SurfaceSweepView({
     return dataset;
   }, [surfaceData, sharedConfig.hardware, boundaryKey]);
 
-  // Bounding box of the points the polynomials are fitted on. Read from the data, not the sliders,
-  // which may have moved since the sweep ran; grid points with no valid shot are not part of the fit.
-  const sweepRange = useMemo((): SweepRange | undefined => {
-    const points = [...exportDataset.normal, ...exportDataset.min, ...exportDataset.max];
-    if (points.length === 0) return undefined;
-    const distances = points.map((p) => p.distance);
-    const radialVelocities = points.map((p) => p.radialVelocity);
-    return {
-      minDistance: Math.min(...distances),
-      maxDistance: Math.max(...distances),
-      minRadialVelocity: Math.min(...radialVelocities),
-      maxRadialVelocity: Math.max(...radialVelocities),
-    };
-  }, [exportDataset]);
 
   const models = useMemo(() => ({
     normal: fitRegime(exportDataset.normal, "normal"),
     min: fitRegime(exportDataset.min, "min"),
     max: fitRegime(exportDataset.max, "max"),
   }), [exportDataset]);
+
+  // The sweep grid the polynomials were fitted on, which of its cells the robot may shoot in, and each cell's
+  // measured fit error. Read from the data, not the sliders, which may have moved since the sweep ran.
+  const sweepGrid = useMemo((): SweepGrid | undefined => {
+    if (!surfaceData?.distances?.length || !surfaceData.radialVels?.length) return undefined;
+    const { distances, radialVels } = surfaceData;
+    const shotCells = distances.slice(1).map((_: number, i: number) =>
+      radialVels.slice(1).map((_: number, j: number) => (isShotCell(surfaceData, i, j) ? "1" : "0")).join("")
+    );
+    const margins = computeCellMargins(surfaceData, models, sharedConfig.hardware.minAngle, sharedConfig.hardware.maxAngle);
+    return {
+      distances, radialVelocities: radialVels, shotCells,
+      cellVelocityMargins: margins.velocity, cellPitchMargins: margins.pitch,
+    };
+  }, [surfaceData, models, sharedConfig.hardware]);
 
   const values = useMemo(() => {
     if (!models.normal || !surfaceData?.distances?.length) return null;
@@ -437,7 +546,7 @@ export default function SurfaceSweepView({
             <CodeExporter
               models={models}
               sharedConfig={sharedConfig}
-              sweepRange={sweepRange}
+              sweepGrid={sweepGrid}
               datasetCounts={{
                 normal: exportDataset.normal.length,
                 min: exportDataset.min.length,
