@@ -29,7 +29,18 @@ interface Props {
   };
   sharedConfig: SharedConfig;
   datasetCounts?: { normal: number; min: number; max: number };
+  /** Range the exported polynomials were fitted on: the sweep that was actually simulated. */
+  sweepRange?: SweepRange;
 }
+
+export interface SweepRange {
+  minDistance: number;
+  maxDistance: number;
+  minRadialVelocity: number;
+  maxRadialVelocity: number;
+}
+
+const EMPTY_RANGE: SweepRange = { minDistance: 0, maxDistance: 0, minRadialVelocity: 0, maxRadialVelocity: 0 };
 
 // ── Polynomial feature expansion ─────────────────────────────────────────────
 export const getPolynomialFeatures = (
@@ -146,14 +157,20 @@ public class ShootingPreset {
 
     private final double flightTime;
 
+    /**
+     * False when the robot is outside the distance / radial-velocity range the model was fitted on.
+     * The setpoints are then held at the nearest edge of that range, so don't shoot.
+     */
+    private final boolean inRange;
+
     private final double timestamp;
 
     public ShootingPreset() {
-        this(Rotation2d.kZero, Rotation2d.kZero, 0, 0, 0, 0, 0, 0);
+        this(Rotation2d.kZero, Rotation2d.kZero, 0, 0, 0, 0, 0, false, 0);
     }
 
     public ShootingPreset(Rotation2d pitch, Rotation2d yaw, double velocity, double timestamp) {
-        this(pitch, yaw, velocity, 0, 0, 0, 0, timestamp);
+        this(pitch, yaw, velocity, 0, 0, 0, 0, true, timestamp);
     }
 
    public Translation3d getTranslation3d() {
@@ -246,6 +263,31 @@ public abstract class ShootingModel {
 
     /** @return The target radius in meters. */
     protected abstract double getTargetRadius();
+
+    // =========================================================================
+    // VALID RANGE (the sweep the polynomials were fitted on)
+    // =========================================================================
+
+    /** @return The closest simulated distance (meters). */
+    protected abstract double getMinDistance();
+
+    /** @return The farthest simulated distance (meters). */
+    protected abstract double getMaxDistance();
+
+    /** @return The lowest simulated radial velocity (m/s, positive = toward the target). */
+    protected abstract double getMinRadialVelocity();
+
+    /** @return The highest simulated radial velocity (m/s, positive = toward the target). */
+    protected abstract double getMaxRadialVelocity();
+
+    /**
+     * @return True if the polynomials were fitted on this point. Outside it they extrapolate,
+     *         and a polynomial can return nonsense just past the edge of its data.
+     */
+    public boolean isInRange(double distanceMeters, double radialVelocityMps) {
+        return distanceMeters >= getMinDistance() && distanceMeters <= getMaxDistance()
+                && radialVelocityMps >= getMinRadialVelocity() && radialVelocityMps <= getMaxRadialVelocity();
+    }
 ${abstractMethods}
     // =========================================================================
     // STATE GENERATOR (THE MANAGER)
@@ -269,17 +311,26 @@ ${abstractMethods}
             Translation2d target,
             double timestamp
     ) {
-        double distanceMeters = origin.getDistance(target);
+        double realDistanceMeters = origin.getDistance(target);
 
         Translation2d decomposedVelocity = decomposeVelocity(origin, target, originVelocity);
         Translation2d decomposedAcceleration = decomposeVelocity(origin, target, originAcceleration);
 
-        double radialVelocityMps = decomposedVelocity.getX();
+        double realRadialVelocityMps = decomposedVelocity.getX();
         double tangentialVelocityMps = decomposedVelocity.getY();
-
-
-        double radialAccelerationMpsSq = decomposedAcceleration.getX();
         double tangentialAccelerationMpsSq = decomposedAcceleration.getY();
+
+        // Positive radial velocity means closing in, so distance shrinks: d(distance)/dt = -radialVelocity.
+        double realDistanceRateMps = -realRadialVelocityMps;
+
+        // Never evaluate the polynomials outside the sweep they were fitted on: hold the nearest edge.
+        boolean inRange = isInRange(realDistanceMeters, realRadialVelocityMps);
+        double distanceMeters = clamp(realDistanceMeters, getMinDistance(), getMaxDistance());
+        double radialVelocityMps = clamp(realRadialVelocityMps, getMinRadialVelocity(), getMaxRadialVelocity());
+
+        // An input held at an edge doesn't change, so it contributes no feedforward.
+        double distanceRateMps = distanceMeters == realDistanceMeters ? realDistanceRateMps : 0;
+        double radialAccelerationMpsSq = radialVelocityMps == realRadialVelocityMps ? decomposedAcceleration.getX() : 0;
 
         // Calculate Base Targets
         double pitchDegrees = getAngle(distanceMeters, radialVelocityMps);
@@ -287,10 +338,10 @@ ${abstractMethods}
         double flightTimeSeconds = getFlightTime(pitchDegrees, distanceMeters, radialVelocityMps);
 
         // Multivariable Chain Rule for Time Derivatives (d/dt)
-        double pitchVelRadPerSec = getPitchVelocity(distanceMeters, radialVelocityMps, radialAccelerationMpsSq);
-        double flywheelAccelerationMpsSq = getVelocityAcceleration(pitchDegrees, distanceMeters, radialVelocityMps, radialAccelerationMpsSq);
+        double pitchVelRadPerSec = getPitchVelocity(distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
+        double flywheelAccelerationMpsSq = getVelocityAcceleration(pitchDegrees, distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
 
-        // Tangential Yaw Calculation (Isolating lateral drift)
+        // Tangential Yaw Calculation (Isolating lateral drift). Yaw is pure geometry, so it uses the real distance.
         Rotation2d angleToTarget = target.minus(origin).getAngle();
         Translation2d lateralDrift = new Translation2d(0, tangentialVelocityMps * flightTimeSeconds).rotateBy(angleToTarget);
 
@@ -298,7 +349,7 @@ ${abstractMethods}
         Translation2d effectiveTarget = target.minus(lateralDrift);
         Rotation2d yaw = effectiveTarget.minus(origin).getAngle();
 
-        double yawVelocityRadPerSec = getYawVelocity(distanceMeters, radialVelocityMps, tangentialVelocityMps, tangentialAccelerationMpsSq, flightTimeSeconds);
+        double yawVelocityRadPerSec = getYawVelocity(realDistanceMeters, realDistanceRateMps, tangentialVelocityMps, tangentialAccelerationMpsSq, flightTimeSeconds);
 
         return new ShootingPreset(
                 Rotation2d.fromDegrees(pitchDegrees),
@@ -308,6 +359,7 @@ ${abstractMethods}
                 yawVelocityRadPerSec,
                 flywheelAccelerationMpsSq,
                 flightTimeSeconds,
+                inRange,
                 timestamp
         );
     }
@@ -344,6 +396,11 @@ ${abstractMethods}
 
         double radialVelocityMps = decomposedVelocity.getX();
         double tangentialVelocityMps = decomposedVelocity.getY();
+
+        // Outside the fitted sweep the tolerance polynomials are extrapolating, so never trust them.
+        if (!isInRange(distanceMeters, radialVelocityMps)) {
+            return false;
+        }
 
         // Evaluate both sub-tolerances
         return isPitchAndVelocityInTolerance(pitch, velocity, distanceMeters, radialVelocityMps) &&
@@ -420,26 +477,23 @@ ${abstractMethods}
     // INTERNAL KINEMATICS HELPERS
     // =========================================================================
 
-    private double getPitchVelocity(double distanceMeters, double radialVelocityMps, double radialAccelerationMpsSq) {
+    /** Chain rule: d(pitch)/dt = d(pitch)/d(distance) * d(distance)/dt + d(pitch)/d(radialVelocity) * d(radialVelocity)/dt. */
+    private double getPitchVelocity(double distanceMeters, double radialVelocityMps, double distanceRateMps, double radialAccelerationMpsSq) {
         double dAngleDistanceRad = Math.toRadians(getAngleDerivativeDistance(distanceMeters, radialVelocityMps));
         double dAngleRadialVelocityRad = Math.toRadians(getAngleDerivativeRadialVelocity(distanceMeters, radialVelocityMps));
-
-        // Positive radial velocity means closing in, so distance shrinks: d(distance)/dt = -radialVelocity.
-        double distanceRateMps = -radialVelocityMps;
 
         return (dAngleDistanceRad * distanceRateMps) + (dAngleRadialVelocityRad * radialAccelerationMpsSq);
     }
 
-    private double getVelocityAcceleration(double pitch, double distanceMeters, double radialVelocityMps, double radialAccelerationMpsSq) {
+    /** Same chain rule as getPitchVelocity, for the flywheel speed. */
+    private double getVelocityAcceleration(double pitch, double distanceMeters, double radialVelocityMps, double distanceRateMps, double radialAccelerationMpsSq) {
         double dVelocityDistance = getVelocityDerivativeDistance(pitch, distanceMeters, radialVelocityMps);
         double dVelocityRadialVelocity = getVelocityDerivativeRadialVelocity(pitch, distanceMeters, radialVelocityMps);
-
-        double distanceRateMps = -radialVelocityMps; // see getPitchVelocity
 
         return (dVelocityDistance * distanceRateMps) + (dVelocityRadialVelocity * radialAccelerationMpsSq);
     }
 
-    private double getYawVelocity(double distanceMeters, double radialVelocityMps, double tangentialVelocityMps, double tangentialAccelerationMpsSq, double flightTimeSeconds) {
+    private double getYawVelocity(double distanceMeters, double distanceRateMps, double tangentialVelocityMps, double tangentialAccelerationMpsSq, double flightTimeSeconds) {
         // Component 1: Base tracking (rotating to track stationary target while strafing)
         // If we strafe Left (positive), we must rotate Right (negative)
         double baseTrackingRate = -tangentialVelocityMps / distanceMeters;
@@ -449,10 +503,13 @@ ${abstractMethods}
         double driftDerivativeMps = tangentialAccelerationMpsSq * flightTimeSeconds;
 
         double denominator = (distanceMeters * distanceMeters) + (driftMeters * driftMeters);
-        double distanceRateMps = -radialVelocityMps; // see getPitchVelocity
         double leadAdjustmentRate = ((driftMeters * distanceRateMps) - (driftDerivativeMps * distanceMeters)) / denominator;
 
         return baseTrackingRate + leadAdjustmentRate;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     /**
@@ -482,7 +539,7 @@ ${abstractMethods}
   return code;
 }
 
-function buildGeneratedCode(models: any, sharedConfig: SharedConfig, totalPoints: number): string {
+function buildGeneratedCode(models: any, sharedConfig: SharedConfig, totalPoints: number, range: SweepRange): string {
   const hasData = !!models.normal;
   const getEq = (m: any, d: number | null) => hasData ? generateEquation(m, d) : "0.0";
   const getD1 = (m: any, d: number | null, v: 'd' | 'vr') => hasData ? generateDerivativeEquation(m, d, v) : "0.0";
@@ -516,6 +573,8 @@ function buildGeneratedCode(models: any, sharedConfig: SharedConfig, totalPoints
 // Dataset Statistics:
 // - Total Simulated Points: ${totalPoints.toLocaleString()}
 // - Simulator Resolution:   ${resolutionDisplay}
+// - Valid Distance:         ${range.minDistance} to ${range.maxDistance} m
+// - Valid Radial Velocity:  ${range.minRadialVelocity} to ${range.maxRadialVelocity} m/s (positive = toward target)
 //
 // Environment & Target:
 // - Initial Height:         ${origin.initialY} m
@@ -547,6 +606,18 @@ public class GeneratedShooterModel extends ShootingModel {
 
     @Override
     protected double getTargetRadius() { return ${sharedConfig.target.radius}; }
+
+    @Override
+    protected double getMinDistance() { return ${range.minDistance}; }
+
+    @Override
+    protected double getMaxDistance() { return ${range.maxDistance}; }
+
+    @Override
+    protected double getMinRadialVelocity() { return ${range.minRadialVelocity}; }
+
+    @Override
+    protected double getMaxRadialVelocity() { return ${range.maxRadialVelocity}; }
 `;
 
   // Dynamically generate all kinematic equations based on VAR_KEYS
@@ -623,6 +694,7 @@ export default function CodeExporter({
   models,
   sharedConfig,
   datasetCounts,
+  sweepRange = EMPTY_RANGE,
 }: Props) {
   const [tab, setTab] = useState<Tab>("generated");
   const [copied, setCopied] = useState(false);
@@ -635,8 +707,8 @@ export default function CodeExporter({
   const codes = useMemo(() => ({
     preset: buildPresetCode(),
     model: buildAbstractModelCode(),
-    generated: buildGeneratedCode(models, sharedConfig, totalPoints),
-  }), [models, sharedConfig, totalPoints]);
+    generated: buildGeneratedCode(models, sharedConfig, totalPoints, sweepRange),
+  }), [models, sharedConfig, totalPoints, sweepRange]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(codes[tab]);

@@ -67,6 +67,56 @@ class ShootingModelTest {
         assertEquals(0, p.getDYaw(), 1e-12);
         assertEquals(0, p.getDVelocity(), 1e-12);
         assertTrue(p.getFlightTime() > 0);
+        assertTrue(p.isInRange());
+    }
+
+    // ── Valid range: never evaluate the polynomials outside the fitted sweep ────────────────────
+
+    @Test
+    void beyondMaxDistanceHoldsTheEdgeSetpointsWithNoDistanceFeedforward() {
+        // 10 m out (range ends at 8 m) and backing away at 1 m/s.
+        Translation2d farAway = new Translation2d(-5, 0);
+        Translation2d backingAway = new Translation2d(-1, 0);
+        ShootingPreset p = model.getPreset(farAway, backingAway, new Translation2d(), TARGET);
+        ShootingPreset edge = model.getPreset(new Translation2d(-3, 0), backingAway, new Translation2d(), TARGET);
+
+        assertFalse(p.isInRange());
+        assertTrue(edge.isInRange(), "exactly at the edge is still in range");
+        assertEquals(model.getAngle(model.getMaxDistance(), -1), p.getPitch().getDegrees(), 1e-9);
+        assertEquals(edge.getPitch().getDegrees(), p.getPitch().getDegrees(), 1e-9);
+        assertEquals(edge.getVelocity(), p.getVelocity(), 1e-9);
+        assertEquals(0, p.getDPitch(), 1e-12, "held setpoints don't move, so no pitch feedforward");
+        assertEquals(0, p.getDVelocity(), 1e-12, "held setpoints don't move, so no flywheel feedforward");
+        assertNotEquals(0, edge.getDPitch(), "at the edge the distance term still applies");
+    }
+
+    @Test
+    void tooFastHoldsTheEdgeSpeedButKeepsTheDistanceFeedforward() {
+        // 4 m out, closing in at 6 m/s (range ends at 4 m/s) and still accelerating.
+        Translation2d origin = new Translation2d(1, 0);
+        ShootingPreset p = model.getPreset(origin, new Translation2d(6, 0), new Translation2d(1, 0), TARGET);
+
+        assertFalse(p.isInRange());
+        assertEquals(model.getAngle(4, model.getMaxRadialVelocity()), p.getPitch().getDegrees(), 1e-9);
+
+        // Distance is in range and really shrinking at 6 m/s; the clamped speed contributes nothing.
+        double expectedPitchRate = Math.toRadians(model.getAngleDerivativeDistance(4, model.getMaxRadialVelocity())) * -6;
+        assertEquals(expectedPitchRate, p.getDPitch(), 1e-12);
+    }
+
+    @Test
+    void willHitTargetRefusesOutsideTheRange() {
+        Translation2d inRange = new Translation2d(1, 0);   // 4 m
+        Translation2d outOfRange = new Translation2d(-5, 0); // 10 m
+        Translation2d still = new Translation2d();
+
+        ShootingPreset good = model.getPreset(inRange, still, still, TARGET);
+        assertTrue(model.willHitTarget(good.getPitch(), good.getYaw(), good.getVelocity(), inRange, still, TARGET, 0.5),
+                "aiming exactly at the setpoints inside the range must count as a hit");
+
+        ShootingPreset held = model.getPreset(outOfRange, still, still, TARGET);
+        assertFalse(model.willHitTarget(held.getPitch(), held.getYaw(), held.getVelocity(), outOfRange, still, TARGET, 0.5),
+                "outside the range the tolerance polynomials are extrapolating");
     }
 
     @Test

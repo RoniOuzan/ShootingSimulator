@@ -7,6 +7,7 @@ import type { SharedConfig, SimulationType } from "../types";
 import CodeExporter, {
   getPolynomialFeatures,
   type ModelState,
+  type SweepRange,
 } from "./CodeExporter";
 import SurfaceSweepCharts from "./SurfaceSweepCharts";
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
@@ -190,6 +191,21 @@ export default function SurfaceSweepView({
     }
     return dataset;
   }, [surfaceData, sharedConfig.hardware, boundaryKey]);
+
+  // Bounding box of the points the polynomials are fitted on. Read from the data, not the sliders,
+  // which may have moved since the sweep ran; grid points with no valid shot are not part of the fit.
+  const sweepRange = useMemo((): SweepRange | undefined => {
+    const points = [...exportDataset.normal, ...exportDataset.min, ...exportDataset.max];
+    if (points.length === 0) return undefined;
+    const distances = points.map((p) => p.distance);
+    const radialVelocities = points.map((p) => p.radialVelocity);
+    return {
+      minDistance: Math.min(...distances),
+      maxDistance: Math.max(...distances),
+      minRadialVelocity: Math.min(...radialVelocities),
+      maxRadialVelocity: Math.max(...radialVelocities),
+    };
+  }, [exportDataset]);
 
   const models = useMemo(() => ({
     normal: fitRegime(exportDataset.normal, "normal"),
@@ -421,6 +437,7 @@ export default function SurfaceSweepView({
             <CodeExporter
               models={models}
               sharedConfig={sharedConfig}
+              sweepRange={sweepRange}
               datasetCounts={{
                 normal: exportDataset.normal.length,
                 min: exportDataset.min.length,

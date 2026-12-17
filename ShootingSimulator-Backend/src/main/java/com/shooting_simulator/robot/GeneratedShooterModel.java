@@ -5,6 +5,8 @@ package com.shooting_simulator.robot;
 // NOTE: This test copy was generated before radial velocity became positive-toward-target.
 // Its polynomials were converted mechanically to f(d, -vr) so they match ShootingModel.
 // Re-exporting from the app replaces this file and needs no conversion.
+// Its sweep range was not recorded, so the valid-range methods use the app's default sweep
+// (1 to 8 m, -4 to 4 m/s). A real export writes the range it was fitted on.
 //
 // ==========================================================
 // FRC 2026 REBUILT - Kinematics Simulation Profile
@@ -49,6 +51,18 @@ public class GeneratedShooterModel extends ShootingModel {
 
     @Override
     protected double getTargetRadius() { return 0.5; }
+
+    @Override
+    protected double getMinDistance() { return 1; }
+
+    @Override
+    protected double getMaxDistance() { return 8; }
+
+    @Override
+    protected double getMinRadialVelocity() { return -4; }
+
+    @Override
+    protected double getMaxRadialVelocity() { return 4; }
 
     // === OPTIMAL ANGLE TARGETS ===
 
