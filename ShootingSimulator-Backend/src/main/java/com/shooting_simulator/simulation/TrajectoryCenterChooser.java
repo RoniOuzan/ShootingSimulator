@@ -140,8 +140,8 @@ public class TrajectoryCenterChooser extends Chooser {
         trajectory.setTolerance(new Tolerance(
                 Math.max(0, velTolerancePlus - this.physicalValues.velocityError),
                 Math.max(0, velToleranceMinus - this.physicalValues.velocityError),
-                Math.max(0, angleToleranceMinus - this.physicalValues.angleRobustness),
-                Math.max(0, angleTolerancePlus - this.physicalValues.angleRobustness),
+                Math.max(0, angleTolerancePlus - this.physicalValues.angleError),
+                Math.max(0, angleToleranceMinus - this.physicalValues.angleError),
                 ellipseAngleDegrees
         ));
     }

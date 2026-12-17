@@ -1,8 +1,11 @@
 package com.shooting_simulator.simulation;
 
 import com.shooting_simulator.json.SimulationType;
+import com.shooting_simulator.simulation.physics.TrajectorySolver;
 import com.shooting_simulator.simulation.records.PhysicalValues;
 import com.shooting_simulator.simulation.records.Sample;
+import com.shooting_simulator.simulation.resolution.CenterResolution;
+import com.shooting_simulator.util.math.geometry.Rotation2d;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -73,6 +76,42 @@ class ChooserTest {
 
     private static double horizontalExitSpeed(Trajectory t) {
         return t.getInitialShootingVelocity().getX();
+    }
+
+    @ParameterizedTest(name = "d={0} m")
+    @CsvSource({"2", "4", "6"})
+    void centerToleranceSidesMatchTheirDirectionAndSubtractTheHardwareError(double distance) {
+        // "Positive" means pitch up / more speed everywhere else: the robot's willHitTarget, the OPTIMAL
+        // chooser and the frontend's ToleranceChart. Each side's room must come from a nudge in that
+        // direction, minus the hardware error margin (angleError / velocityError).
+        Trajectory best = best(SimulationType.CENTER, distance, 0);
+        PhysicalValues hw = defaultBall();
+        TrajectorySolver solver = new TrajectorySolver(shooterAt(distance, 0), target(), hw, List.of(), CenterResolution.FAST);
+
+        double speed = best.getInitialShootingVelocity().getNorm();
+        Rotation2d pitch = best.getInitialShootingVelocity().getAngle();
+        double eps = 0.1;
+        double center = best.getHitSample().getPosition().getX();
+
+        double up = landing(solver.simulateTrajectory(speed, pitch.plus(Rotation2d.fromDegrees(eps)), false, true, false));
+        double down = landing(solver.simulateTrajectory(speed, pitch.minus(Rotation2d.fromDegrees(eps)), false, true, false));
+        double faster = landing(solver.simulateTrajectory(speed + eps, pitch, false, true, false));
+        double slower = landing(solver.simulateTrajectory(speed - eps, pitch, false, true, false));
+
+        Tolerance tol = best.getTolerance();
+        assertEquals(room(up - center, eps) - hw.angleError, tol.getAnglePositive(), 1e-9, "pitch-up room");
+        assertEquals(room(center - down, eps) - hw.angleError, tol.getAngleNegative(), 1e-9, "pitch-down room");
+        assertEquals(room(faster - center, eps) - hw.velocityError, tol.getVelocityPositive(), 1e-9, "faster room");
+        assertEquals(room(center - slower, eps) - hw.velocityError, tol.getVelocityNegative(), 1e-9, "slower room");
+    }
+
+    private static double landing(Trajectory t) {
+        return t.getHitSample().getPosition().getX();
+    }
+
+    /** How far the input can move before the landing point leaves the target, from a linear slope. */
+    private static double room(double shift, double eps) {
+        return TARGET_RADIUS / Math.abs(shift / eps);
     }
 
     @ParameterizedTest(name = "{0} at d={1} m, vr={2} m/s")
