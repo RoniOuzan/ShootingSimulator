@@ -1,9 +1,13 @@
 import ControlSlider from "../components/ControlSlider";
+import { Lock, Unlock } from "../components/Icons";
 import { parseVelocityVector, type Trajectory } from "../types";
 
 interface SidebarProps {
   bestTrajectory: Trajectory | null;
+  status?: "offline" | "solving" | "ready";
   amountOfTrajectories: number;
+  /** What the candidate count refers to, e.g. "candidate paths". */
+  candidateNoun?: string;
   initialX: number;
   setInitialX: (val: number) => void;
   isLockedY: boolean;
@@ -14,127 +18,105 @@ interface SidebarProps {
   setIsLockedOriginY: (val: boolean) => void;
 }
 
+function LockToggle({ name, axis, locked, onToggle }: { name: string; axis: string; locked: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className="lock-toggle"
+      aria-pressed={locked}
+      onClick={onToggle}
+      title={locked ? `Unlock ${name} ${axis}` : `Lock ${name} ${axis} so dragging can't move it`}
+    >
+      {locked ? <Lock size={14} /> : <Unlock size={14} />}
+      <span>
+        <span className="lock-name">{name}</span> {axis}
+      </span>
+    </button>
+  );
+}
+
 export default function TrajectorySidebar({
-  bestTrajectory, amountOfTrajectories, initialX, setInitialX, isLockedY, setIsLockedY,
+  bestTrajectory, status = "ready", amountOfTrajectories, candidateNoun = "candidate paths", initialX, setInitialX, isLockedY, setIsLockedY,
   isLockedOriginX, setIsLockedOriginX, isLockedOriginY, setIsLockedOriginY
 }: SidebarProps) {
   const tolerance = bestTrajectory?.tolerance;
   const parsedVelocity = parseVelocityVector(bestTrajectory?.initialShootingVelocity);
 
   return (
-    <div className="tab-sidebar">
-      <h2 className="sidebar-title">Trajectory Tuning</h2>
-
-      <div className="tab-config-card" style={{ background: "rgba(0, 255, 136, 0.05)", borderLeft: "4px solid #00ff88" }}>
-        <h3 style={{ color: "#00ff88" }}>Optimal Solution</h3>
+    <aside className="tab-sidebar" aria-label="Shot details">
+      <div className={`readout ${bestTrajectory ? "" : status === "ready" ? "empty" : "pending"}`} aria-live="polite">
+        <p className="readout-label">Best shot</p>
         {bestTrajectory ? (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-            <div>
-              <span className="hint">Pitch Angle</span><br />
-              <strong style={{ fontSize: "1.2rem", color: "#fff" }}>{parsedVelocity.angle.toFixed(4)}°</strong>
+          <>
+            <div className="readout-grid">
+              <div className="stat">
+                <span className="stat-label">Pitch</span>
+                <span className="stat-value">
+                  {parsedVelocity.angle.toFixed(4)}
+                  <small>°</small>
+                </span>
+              </div>
+              <div className="stat">
+                <span className="stat-label">Exit velocity</span>
+                <span className="stat-value">
+                  {parsedVelocity.velocity.toFixed(2)}
+                  <small>m/s</small>
+                </span>
+              </div>
             </div>
-            <div>
-              <span className="hint">Velocity</span><br />
-              <strong style={{ fontSize: "1.2rem", color: "#fff" }}>{parsedVelocity.velocity.toFixed(2)} m/s</strong>
+            <div className="readout-foot">
+              Chosen from {amountOfTrajectories} {candidateNoun}
             </div>
-            <div style={{ gridColumn: "span 2", fontSize: "0.85rem", color: "#aaa", marginTop: "5px" }}>
-              Selected from {amountOfTrajectories} viable paths.
-            </div>
-          </div>
+          </>
         ) : (
-          <div style={{ color: "#ff4444", fontSize: "0.95rem" }}>Constraints exceeded. No valid paths found.</div>
+          <div className="readout-empty">
+            {status === "offline"
+              ? "Waiting for the solver to connect."
+              : status === "solving"
+                ? "Solving…"
+                : "No shot reaches the target inside the shooter limits. Try widening the pitch or velocity range."}
+          </div>
         )}
       </div>
 
-      <div className="tab-config-card">
-        <h3>Canvas Locks</h3>
-        <div style={{ marginBottom: "15px" }}>
-          <span className="hint" style={{ display: "block", marginBottom: "8px" }}>Target Axis:</span>
-          <div style={{ display: "flex", gap: "10px" }}>
-            <button
-              onClick={() => setIsLockedY(!isLockedY)}
-              className={`calculate-btn ${isLockedY ? "locked" : ""}`}
-              style={{
-                flex: 1, background: isLockedY ? "rgba(255, 153, 0, 0.2)" : "#333",
-                border: isLockedY ? "1px solid #ff9900" : "1px solid transparent",
-                color: isLockedY ? "#ff9900" : "#fff",
-              }}
-            >
-              {isLockedY ? "🔒 Y" : "🔓 Y"}
-            </button>
+      {tolerance && (
+        <div className="tab-config-card">
+          <h3>Error window around the best shot</h3>
+          <div className="tol-table">
+            <span className="k">Velocity</span>
+            <span className="v plus">+{tolerance.velocityPositive.toFixed(2)}</span>
+            <span className="v minus">−{tolerance.velocityNegative.toFixed(2)} m/s</span>
+            <span className="k">Pitch</span>
+            <span className="v plus">+{tolerance.anglePositive.toFixed(2)}</span>
+            <span className="v minus">−{tolerance.angleNegative.toFixed(2)}°</span>
+            <span className="k">Ellipse tilt</span>
+            <span className="v neutral" />
+            <span className="v neutral">{tolerance.ellipseAngle.toFixed(2)}°</span>
           </div>
         </div>
-
-        <div>
-          <span className="hint" style={{ display: "block", marginBottom: "8px" }}>Origin Axis:</span>
-          <div style={{ display: "flex", gap: "10px" }}>
-            <button
-              onClick={() => setIsLockedOriginX(!isLockedOriginX)}
-              className={`calculate-btn ${isLockedOriginX ? "locked" : ""}`}
-              style={{
-                flex: 1, background: isLockedOriginX ? "rgba(68, 136, 255, 0.2)" : "#333",
-                border: isLockedOriginX ? "1px solid #4488ff" : "1px solid transparent",
-                color: isLockedOriginX ? "#4488ff" : "#fff",
-              }}
-            >
-              {isLockedOriginX ? "🔒 X" : "🔓 X"}
-            </button>
-            <button
-              onClick={() => setIsLockedOriginY(!isLockedOriginY)}
-              className={`calculate-btn ${isLockedOriginY ? "locked" : ""}`}
-              style={{
-                flex: 1, background: isLockedOriginY ? "rgba(68, 136, 255, 0.2)" : "#333",
-                border: isLockedOriginY ? "1px solid #4488ff" : "1px solid transparent",
-                color: isLockedOriginY ? "#4488ff" : "#fff",
-              }}
-            >
-              {isLockedOriginY ? "🔒 Y" : "🔓 Y"}
-            </button>
-          </div>
-        </div>
-      </div>
+      )}
 
       <div className="tab-config-card">
-        <h3>Initial</h3>
+        <h3>Shooter distance</h3>
         <ControlSlider
-          label="Initial X"
+          label="Shooter X"
           value={initialX}
           min={-20} max={0} step={0.1}
           unit="m"
           disabled={isLockedOriginX}
+          hint={isLockedOriginX ? "Unlock Shooter X below to change it" : "Or drag the shooter on the field"}
           onChange={setInitialX}
         />
       </div>
 
-      {tolerance && (
-        <div className="sidebar-section">
-          <h4>Shot Tolerance</h4>
-          <div className="metric-row">
-            <span>Velocity Range: </span>
-            <span style={{ color: "#4ade80" }}>
-              +{tolerance.velocityPositive.toFixed(2)}
-            </span>
-            <span style={{ color: "#f87171" }}>
-              -{tolerance.velocityNegative.toFixed(2)} m/s
-            </span>
-          </div>
-          <div className="metric-row">
-            <span>Angle Range: </span>
-            <span style={{ color: "#4ade80" }}>
-              +{tolerance.anglePositive.toFixed(2)}°
-            </span>
-            <span style={{ color: "#f87171" }}>
-              -{tolerance.angleNegative.toFixed(2)}°
-            </span>
-          </div>
-          <div className="metric-row">
-            <span>Ellipse Angle: </span>
-            <span style={{ color: "#4acade", fontWeight: "bold" }}>
-              {tolerance.ellipseAngle.toFixed(3)}°
-            </span>
-          </div>
+      <div className="tab-config-card">
+        <h3>Canvas locks</h3>
+        <div className="lock-row">
+          <LockToggle name="Target" axis="Y" locked={isLockedY} onToggle={() => setIsLockedY(!isLockedY)} />
+          <LockToggle name="Shooter" axis="X" locked={isLockedOriginX} onToggle={() => setIsLockedOriginX(!isLockedOriginX)} />
+          <LockToggle name="Shooter" axis="Y" locked={isLockedOriginY} onToggle={() => setIsLockedOriginY(!isLockedOriginY)} />
         </div>
-      )}
-    </div>
+      </div>
+    </aside>
   );
 }

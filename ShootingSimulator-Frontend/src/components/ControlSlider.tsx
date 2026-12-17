@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useId } from 'react';
 import './ControlSlider.css';
 
 interface ControlSliderProps {
@@ -11,7 +11,11 @@ interface ControlSliderProps {
   onChange: (val: number) => void;
   disabled?: boolean;
   precision?: number;
+  /** One short line under the slider. */
+  hint?: string;
 }
+
+const format = (v: number, precision: number) => v.toFixed(precision).replace(/\.?0+$/, '');
 
 export default function ControlSlider({
   label,
@@ -23,29 +27,26 @@ export default function ControlSlider({
   onChange,
   disabled = false,
   precision = 2,
+  hint,
 }: ControlSliderProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [inputValue, setInputValue] = useState(value.toString());
   const inputRef = useRef<HTMLInputElement>(null);
+  const id = useId();
 
   useEffect(() => {
     if (!isEditing) {
-      setInputValue(value.toFixed(precision).replace(/\.?0+$/, ''));
+      setInputValue(format(value, precision));
     }
   }, [value, isEditing, precision]);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInputValue(e.target.value);
-  };
-
-  const handleInputBlur = () => {
+  const commit = () => {
     setIsEditing(false);
     const parsed = parseFloat(inputValue);
     if (!isNaN(parsed)) {
-      const clamped = Math.max(min, Math.min(max, parsed));
-      onChange(clamped);
+      onChange(Math.max(min, Math.min(max, parsed)));
     } else {
-      setInputValue(value.toString());
+      setInputValue(format(value, precision));
     }
   };
 
@@ -53,48 +54,71 @@ export default function ControlSlider({
     if (e.key === 'Enter') {
       inputRef.current?.blur();
     } else if (e.key === 'Escape') {
-      setInputValue(value.toString());
+      setInputValue(format(value, precision));
       setIsEditing(false);
     }
   };
 
-  const handleValueClick = () => {
-    if (!disabled) {
-      setIsEditing(true);
-      setTimeout(() => inputRef.current?.select(), 0);
-    }
+  const startEditing = () => {
+    if (disabled) return;
+    setIsEditing(true);
+    setTimeout(() => inputRef.current?.select(), 0);
   };
+
+  const span = max - min;
+  const pct = span > 0 ? Math.max(0, Math.min(100, ((value - min) / span) * 100)) : 0;
+  // Sliders that span zero fill from the centre, so the sign is visible at a glance
+  const fromZero = min < 0 && max > 0;
+  const zeroPct = fromZero ? ((0 - min) / span) * 100 : 0;
+  const fillStart = fromZero ? Math.min(zeroPct, pct) : 0;
+  const fillEnd = fromZero ? Math.max(zeroPct, pct) : pct;
 
   return (
     <div className={`slider-wrapper ${disabled ? 'disabled' : ''}`}>
-    <div className="slider-header">
-        <span className="slider-label">{label}</span>
+      <div className="slider-header">
+        <label className="slider-label" htmlFor={id}>{label}</label>
         {isEditing ? (
           <input
             ref={inputRef}
             type="text"
+            inputMode="decimal"
             className="slider-input"
             value={inputValue}
-            onChange={handleInputChange}
-            onBlur={handleInputBlur}
+            onChange={(e) => setInputValue(e.target.value)}
+            onBlur={commit}
             onKeyDown={handleInputKeyDown}
+            aria-label={`${label} value`}
             autoFocus
           />
         ) : (
-          <span className="slider-value" onClick={handleValueClick} title="Click to edit">
-            {value.toFixed(precision).replace(/\.?0+$/, '')}{unit}
-          </span>
+          <button
+            type="button"
+            className="slider-value"
+            onClick={startEditing}
+            disabled={disabled}
+            title="Click to type a value"
+          >
+            {format(value, precision)}
+            <span className="slider-unit">{unit.trim()}</span>
+          </button>
         )}
       </div>
       <input
+        id={id}
         type="range"
+        className="slider-range"
         min={min}
         max={max}
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         disabled={disabled}
+        style={{
+          '--fill-start': `${fillStart}%`,
+          '--fill-end': `${fillEnd}%`,
+        } as React.CSSProperties}
       />
+      {hint && <div className="slider-hint">{hint}</div>}
     </div>
   );
 }

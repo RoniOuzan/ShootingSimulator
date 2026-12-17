@@ -51,7 +51,7 @@ export default function ToleranceGraph({ closeTrajectories, farTrajectories, cen
     const innerHeight = height - margin.top - margin.bottom;
 
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#111115";
+    ctx.fillStyle = "#121211";
     ctx.fillRect(0, 0, width, height);
 
     // --- Process Trajectory Collections ---
@@ -422,7 +422,7 @@ export default function ToleranceGraph({ closeTrajectories, farTrajectories, cen
     }
     ctx.closePath();
     ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#111115";
+    ctx.strokeStyle = "#121211";
     ctx.lineWidth = 1;
     ctx.fill();
     ctx.stroke();

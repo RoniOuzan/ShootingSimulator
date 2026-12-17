@@ -3,7 +3,8 @@ import ControlSlider from "../components/ControlSlider";
 import ProgressOverlay from "../components/ProgressOverlay";
 import { usePersistedState } from "../hooks/usePersistedState";
 import type { SharedConfig, SimulationType } from "../types";
-import "../components/SharedConfigSidebar.css";
+import SimulationTypeToggle from "../components/SimulationTypeToggle";
+import { Play } from "../components/Icons";
 
 interface Props {
   isConnected: boolean;
@@ -52,17 +53,16 @@ export default function DistanceSweepView({
     sendMessage(payload, true);
   };
 
+  const pointCount = Math.max(0, Math.ceil((maxDist - minDist) / distStep) + 1);
+
   return (
     <div className="sweep-view">
-      {/* Charts Area */}
       <div className="charts-area">
         <div className="charts-header">
-          <div className="status-indicator">
-            <span
-              className={`status-dot ${isConnected ? "connected" : "disconnected"}`}
-            ></span>
-            <span className="status-text">
-              {isConnected ? "Solver Linked" : "Awaiting Connection..."}
+          <div className="view-heading">
+            <h2 className="view-title">Distance sweep</h2>
+            <span className="view-meta">
+              Best pitch, velocity and error window at each distance from {minDist} to {maxDist} m, standing still.
             </span>
           </div>
 
@@ -70,9 +70,10 @@ export default function DistanceSweepView({
             className="calculate-btn"
             onClick={handleCalculate}
             disabled={!isConnected || isCalculating}
+            title={!isConnected ? "Waiting for the solver" : undefined}
           >
-            <span className="icon">▶</span>
-            {isCalculating ? "Calculating..." : "Calculate Sweep"}
+            <span className="icon"><Play size={14} /></span>
+            {isCalculating ? "Running…" : "Run sweep"}
           </button>
         </div>
 
@@ -81,49 +82,26 @@ export default function DistanceSweepView({
             <ProgressOverlay
               progress={calcProgress}
               eta={eta}
-              message="Generating distance sweep..."
+              message="Sweeping distances"
             />
           )}
           <DistanceSweepCharts data={sweepData} />
         </div>
       </div>
 
-      {/* Tab-Specific Config */}
-      <div className="tab-sidebar">
-        <h2 className="sidebar-title">Sweep Settings</h2>
+      <aside className="tab-sidebar" aria-label="Sweep settings">
+        <h2 className="sidebar-title">Sweep settings</h2>
 
         <div className="tab-config-card">
-          <h3>Simulation Type</h3>
-          <div className="mode-toggle" style={{ width: "100%" }}>
-            <div
-              className="mode-toggle-slider"
-              style={{
-                transform:
-                  simulationType === "OPTIMAL"
-                    ? "translateX(100%)"
-                    : "translateX(0%)",
-              }}
-            />
-            <button
-              onClick={() => setSimulationType("CENTER")}
-              className={`btn-toggle ${simulationType === "CENTER" ? "active-mode" : ""}`}
-            >
-              Center
-            </button>
-            <button
-              onClick={() => setSimulationType("OPTIMAL")}
-              className={`btn-toggle ${simulationType === "OPTIMAL" ? "active-mode" : ""}`}
-            >
-              Optimal
-            </button>
-          </div>
+          <h3>Aim mode</h3>
+          <SimulationTypeToggle value={simulationType} onChange={setSimulationType} />
         </div>
 
         <div className="tab-config-card">
-          <h3>Distance Range (X-Axis)</h3>
-          <div style={{ display: "flex", gap: "12px" }}>
+          <h3>Distance range</h3>
+          <div className="control-pair">
             <ControlSlider
-              label="Min Distance"
+              label="From"
               value={minDist}
               min={0.5}
               max={maxDist - 0.5}
@@ -132,7 +110,7 @@ export default function DistanceSweepView({
               onChange={setMinDist}
             />
             <ControlSlider
-              label="Max Distance"
+              label="To"
               value={maxDist}
               min={minDist + 0.5}
               max={20}
@@ -142,7 +120,7 @@ export default function DistanceSweepView({
             />
           </div>
           <ControlSlider
-            label="Resolution"
+            label="Step"
             value={distStep}
             min={0.02}
             max={0.5}
@@ -153,14 +131,10 @@ export default function DistanceSweepView({
         </div>
 
         <div className="sweep-info">
-          <p>
-            <strong>Points:</strong> {Math.ceil((maxDist - minDist) / distStep)}
-          </p>
-          <p className="hint">
-            Adjust resolution for faster calculations or finer detail.
-          </p>
+          <p><span className="big">{pointCount.toLocaleString()}</span> distances</p>
+          <p className="hint">A larger step runs faster; a smaller one shows more detail.</p>
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

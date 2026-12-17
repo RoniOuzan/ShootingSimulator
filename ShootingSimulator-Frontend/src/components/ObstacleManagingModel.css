@@ -387,3 +387,228 @@
   color: #fecaca;
   background: rgba(239, 68, 68, 0.05);
 }
+/* =========================================================================
+   Palette pass: overrides to match the app tokens
+   ========================================================================= */
+.env-editor-overlay {
+  background: rgba(5, 5, 4, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.env-editor-modal {
+  width: min(1400px, 94vw);
+  max-width: none;
+  height: 86vh;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  animation: modal-in var(--dur-slow) var(--ease-out);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+.env-editor-header {
+  height: 52px;
+  padding: 0 12px 0 20px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.env-editor-header h2 {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.header-controls {
+  gap: 8px;
+}
+
+.header-divider {
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border-strong);
+}
+
+.add-btn,
+.reset-cam-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+
+.add-btn.circle,
+.add-btn.poly {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.add-btn:hover,
+.add-btn.circle:hover,
+.add-btn.poly:hover,
+.reset-cam-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.add-btn:active,
+.reset-cam-btn:active {
+  transform: scale(0.97);
+}
+
+.shape-dot {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+}
+
+.shape-dot.circle {
+  border-radius: 50%;
+  color: var(--status-good);
+}
+
+.shape-dot.poly {
+  border-radius: 2px;
+  transform: rotate(45deg) scale(0.85);
+  color: var(--status-bad);
+}
+
+.close-btn {
+  width: 30px;
+  height: 30px;
+  margin-left: 4px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-tertiary);
+}
+
+.close-btn:hover {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-primary);
+}
+
+.env-editor-canvas-container {
+  background: var(--bg-base);
+}
+
+.env-editor-footer {
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-tertiary);
+  font-size: 0.75rem;
+}
+
+.env-editor-footer b {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.env-editor-properties {
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.env-editor-properties h3 {
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-bottom-color: var(--border-subtle);
+}
+
+.no-props {
+  color: var(--text-tertiary);
+  background: transparent;
+  border-color: var(--border-strong);
+}
+
+.prop-card {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+
+.prop-card.CIRCLE,
+.prop-card.CIRCLE.selected {
+  border-top: 2px solid var(--status-good);
+}
+
+.prop-card.POLYGON,
+.prop-card.POLYGON.selected {
+  border-top: 2px solid var(--status-bad);
+}
+
+.prop-card.selected {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 1px var(--accent-line);
+}
+
+.prop-card.selected .prop-header {
+  background: var(--accent-soft);
+  border-bottom-color: var(--accent-line);
+}
+
+.prop-card.selected .v-label {
+  color: var(--accent-team);
+}
+
+.prop-name-input:focus,
+.num-box:focus-within {
+  border-color: var(--border-focus);
+}
+
+.num-box {
+  background: var(--bg-input);
+  border-color: var(--border-subtle);
+}
+
+.num-box label {
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+.num-box input,
+.prop-name-input {
+  font-variant-numeric: tabular-nums;
+}
+
+.del-btn {
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-tertiary);
+}
+
+.del-btn:hover {
+  color: var(--status-bad);
+}
+
+.add-v-btn:hover {
+  border-color: var(--accent-line);
+  color: var(--accent-team);
+  background: var(--accent-soft);
+}
+
+.env-svg,
+.env-editor-canvas-container > svg {
+  background: var(--bg-base);
+}

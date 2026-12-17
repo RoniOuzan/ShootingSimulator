@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Trajectory } from "./components/Icons";
 import "./App.css";
 import DistanceSweepView from "./sweep/DistanceSweepView";
 import TrajectoryVisualizer from "./visualizer/TrajectoryVisualizer";
@@ -50,12 +51,22 @@ const DEFAULT_CONFIG: SharedConfig = {
   resolutionMode: "BALANCED",
 };
 
-export default function App() {
-  const WS_URL = "ws://localhost:8080";
+const WS_URL = "ws://localhost:8080";
 
-  const [activeTab, setActiveTab] = usePersistedState<
-    "simulator" | "optimal" | "sweep" | "surface"
-  >("activeTab", "simulator");
+type TabId = "simulator" | "optimal" | "sweep" | "surface";
+
+const TABS: { id: TabId; label: string }[] = [
+  { id: "simulator", label: "Live simulator" },
+  { id: "optimal", label: "Optimal shot" },
+  { id: "sweep", label: "Distance sweep" },
+  { id: "surface", label: "Surface map" },
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = usePersistedState<TabId>(
+    "activeTab",
+    "simulator",
+  );
   const [sidebarCollapsed, setSidebarCollapsed] = usePersistedState(
     "sidebarCollapsed",
     false,
@@ -236,46 +247,96 @@ export default function App() {
     [setSharedConfig],
   );
 
+  // Sliding underline under the active tab
+  const navRef = useRef<HTMLDivElement>(null);
+  const [indicator, setIndicator] = useState({ x: 0, width: 0 });
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const el = nav.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (el) setIndicator({ x: el.offsetLeft + 8, width: el.offsetWidth - 16 });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [activeTab]);
+
+  // Number keys 1-4 switch tabs when focus is not in a text field
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const tab = TABS[Number(e.key) - 1];
+      if (tab) setActiveTab(tab.id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setActiveTab]);
+
   return (
     <div className="app-container">
-      <header className="app-header">
-        <div className="header-left">
-          <h1 className="app-title">Shooting Simulator</h1>
-          <p className="app-subtitle">
-            Live trajectory calculation and hardware constraint mapping
-          </p>
-        </div>
+      <div className="header-wrap">
+        <header className="app-header">
+          <div className="brand">
+            <span className="brand-mark">
+              <Trajectory />
+            </span>
+            <h1 className="app-title">Shooting Simulator</h1>
+          </div>
 
-        {/* Target Mode Toggle */}
+          <nav className="nav" role="tablist" aria-label="Views" ref={navRef}>
+            {TABS.map((tab, i) => (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className="nav-tab"
+                onClick={() => setActiveTab(tab.id)}
+                title={`${tab.label} (${i + 1})`}
+              >
+                {tab.label}
+                <span className="kbd">{i + 1}</span>
+              </button>
+            ))}
+            <span
+              className="nav-indicator"
+              style={{
+                width: indicator.width,
+                transform: `translateX(${indicator.x}px)`,
+              }}
+            />
+          </nav>
 
-        {/* Tab Navigation */}
-        <div className="tab-container">
-          <button
-            onClick={() => setActiveTab("simulator")}
-            className={`btn ${activeTab === "simulator" ? "active-orange" : ""}`}
-          >
-            Live Simulator
-          </button>
-          <button
-            onClick={() => setActiveTab("optimal")}
-            className={`btn ${activeTab === "optimal" ? "active-orange" : ""}`}
-          >
-            Optimal Shot
-          </button>
-          <button
-            onClick={() => setActiveTab("sweep")}
-            className={`btn ${activeTab === "sweep" ? "active-orange" : ""}`}
-          >
-            Sweep Graphs
-          </button>
-          <button
-            onClick={() => setActiveTab("surface")}
-            className={`btn ${activeTab === "surface" ? "active-orange" : ""}`}
-          >
-            3D Surface Maps
-          </button>
+          <div className="header-status">
+            {calcTime !== null && isConnected && (
+              <span
+                className={`solve-time ${isCalculating ? "busy" : ""}`}
+                title="Time for the last solver round trip"
+              >
+                {isCalculating ? "solving…" : `${calcTime} ms`}
+              </span>
+            )}
+            <span className="connection" role="status">
+              <span
+                className={`status-dot ${isConnected ? "connected" : "disconnected"}`}
+              />
+              {isConnected ? "Solver connected" : "Connecting…"}
+            </span>
+          </div>
+        </header>
+        <div className={`activity-bar ${isCalculating ? "on" : ""}`} />
+      </div>
+
+      {!isConnected && (
+        <div className="offline-banner" role="alert">
+          <strong>No solver at {WS_URL.replace("ws://", "")}.</strong>
+          Start the backend with <code>npm run dev</code>; this page reconnects
+          on its own every 3 s.
         </div>
-      </header>
+      )}
 
       <div className="app-body">
         {/* Shared Configuration Sidebar */}
@@ -289,16 +350,13 @@ export default function App() {
         {/* Main Content */}
         <main className="main-content">
           <div className="content-wrapper">
-            {!isCalculating && calcTime !== null && (
-              <div className="calc-stats">
-                Finished in <strong>{calcTime}ms</strong>
-              </div>
-            )}
+            <div className="view-enter" key={activeTab}>
 
             {activeTab === "simulator" && (
               <TrajectoryVisualizer
                 isConnected={isConnected}
                 results={simulatorResults}
+                isCalculating={isCalculating}
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}
@@ -330,11 +388,13 @@ export default function App() {
               <OptimalShotView
                 isConnected={isConnected}
                 results={optimalResults}
+                isCalculating={isCalculating}
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}
               />
             )}
+            </div>
           </div>
         </main>
       </div>

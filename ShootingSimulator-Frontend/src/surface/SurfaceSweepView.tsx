@@ -11,7 +11,8 @@ import CodeExporter, {
 } from "./CodeExporter";
 import SurfaceSweepCharts from "./SurfaceSweepCharts";
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
-import "../components/SharedConfigSidebar.css";
+import SimulationTypeToggle from "../components/SimulationTypeToggle";
+import { Play } from "../components/Icons";
 
 // ── Configuration Constants ──────────────────────────────────────────────────
 export const REGIME_MARGIN = 0.05;
@@ -388,30 +389,29 @@ export default function SurfaceSweepView({
     );
   };
 
-  const distPoints = Math.ceil((maxDist - minDist) / distStep);
-  const velPoints = Math.ceil((maxRadialVel - minRadialVel) / radialVelStep);
+  const distPoints = Math.max(0, Math.ceil((maxDist - minDist) / distStep) + 1);
+  const velPoints = Math.max(0, Math.ceil((maxRadialVel - minRadialVel) / radialVelStep) + 1);
   const totalPoints = distPoints * velPoints;
-  const hasData = exportDataset.normal.length > 0;
+  const hasData = exportDataset.normal.length + exportDataset.min.length + exportDataset.max.length > 0;
 
   return (
     <div className="surface-view">
       <div className="charts-area">
         <div className="charts-header">
-          <div className="status-indicator">
-            <span
-              className={`status-dot ${isConnected ? "connected" : "disconnected"}`}
-            />
-            <span className="status-text">
-              {isConnected ? "Solver linked" : "Awaiting connection…"}
+          <div className="view-heading">
+            <h2 className="view-title">Surface map</h2>
+            <span className="view-meta">
+              Solves every distance × radial velocity pair, fits polynomials, and exports them as robot code.
             </span>
           </div>
           <button
             className="calculate-btn"
             onClick={handleCalculate}
             disabled={!isConnected || isCalculating}
+            title={!isConnected ? "Waiting for the solver" : undefined}
           >
-            <span className="icon">▶</span>
-            {isCalculating ? "Calculating…" : "Generate surface"}
+            <span className="icon"><Play size={14} /></span>
+            {isCalculating ? "Running…" : "Generate surface"}
           </button>
         </div>
 
@@ -420,7 +420,7 @@ export default function SurfaceSweepView({
             <ProgressOverlay
               progress={calcProgress}
               eta={eta}
-              message="Building 3D surface map…"
+              message={`Solving ${totalPoints.toLocaleString()} grid points`}
             />
           )}
 
@@ -433,7 +433,7 @@ export default function SurfaceSweepView({
             hardware={sharedConfig.hardware}
           />
 
-          <div style={{ marginTop: 20 }}>
+          {hasData && (
             <CodeExporter
               models={models}
               sharedConfig={sharedConfig}
@@ -444,54 +444,52 @@ export default function SurfaceSweepView({
                 max: exportDataset.max.length,
               }}
             />
-          </div>
+          )}
         </div>
       </div>
 
-      <div className="tab-sidebar">
-        <h2 className="sidebar-title">Surface Settings</h2>
+      <aside className="tab-sidebar" aria-label="Surface settings">
+        <h2 className="sidebar-title">Surface settings</h2>
 
         <div className="tab-config-card">
-          <h3>Simulation Type</h3>
-          <div className="mode-toggle" style={{ width: "100%" }}>
-            <div className="mode-toggle-slider" style={{ transform: simulationType === "OPTIMAL" ? "translateX(100%)" : "translateX(0%)" }} />
-            <button onClick={() => setSimulationType("CENTER")} className={`btn-toggle ${simulationType === "CENTER" ? "active-mode" : ""}`}>Center</button>
-            <button onClick={() => setSimulationType("OPTIMAL")} className={`btn-toggle ${simulationType === "OPTIMAL" ? "active-mode" : ""}`}>Optimal</button>
-          </div>
+          <h3>Aim mode</h3>
+          <SimulationTypeToggle value={simulationType} onChange={setSimulationType} />
         </div>
 
         <div className="tab-config-card">
-          <h3>Distance range (X-axis)</h3>
-          <div style={{ display: "flex", gap: 12 }}>
-            <ControlSlider label="Min" value={minDist} min={0.5} max={maxDist - 1} step={0.5} unit="m" onChange={setMinDist} />
-            <ControlSlider label="Max" value={maxDist} min={minDist + 1} max={20} step={0.5} unit="m" onChange={setMaxDist} />
+          <h3>Distance</h3>
+          <div className="control-pair">
+            <ControlSlider label="From" value={minDist} min={0.5} max={maxDist - 1} step={0.5} unit="m" onChange={setMinDist} />
+            <ControlSlider label="To" value={maxDist} min={minDist + 1} max={20} step={0.5} unit="m" onChange={setMaxDist} />
           </div>
-          <ControlSlider label="Step size" value={distStep} min={0.05} max={1} step={0.05} unit="m" onChange={setDistStep} />
+          <ControlSlider label="Step" value={distStep} min={0.05} max={1} step={0.05} unit="m" onChange={setDistStep} />
         </div>
 
         <div className="tab-config-card">
-          <h3>Radial velocity (Y-axis)</h3>
-          <div style={{ display: "flex", gap: 12 }}>
-            <ControlSlider label="Min" value={minRadialVel} min={-6} max={maxRadialVel - 0.5} step={0.5} unit="m/s" onChange={setMinRadialVel} />
-            <ControlSlider label="Max" value={maxRadialVel} min={minRadialVel + 0.5} max={6} step={0.5} unit="m/s" onChange={setMaxRadialVel} />
+          <h3>Radial velocity</h3>
+          <div className="control-pair">
+            <ControlSlider label="From" value={minRadialVel} min={-6} max={maxRadialVel - 0.5} step={0.5} unit="m/s" onChange={setMinRadialVel} />
+            <ControlSlider label="To" value={maxRadialVel} min={minRadialVel + 0.5} max={6} step={0.5} unit="m/s" onChange={setMaxRadialVel} />
           </div>
-          <ControlSlider label="Step size" value={radialVelStep} min={0.05} max={1} step={0.05} unit="m/s" onChange={setRadialVelStep} />
+          <ControlSlider label="Step" value={radialVelStep} min={0.05} max={1} step={0.05} unit="m/s" onChange={setRadialVelStep} />
         </div>
 
         <div className="sweep-info">
           <p>
-            <strong>Grid size:</strong> {distPoints} × {velPoints} ={" "}
-            {totalPoints.toLocaleString()} points
+            <span className="big">{distPoints} × {velPoints}</span> = {totalPoints.toLocaleString()} points
           </p>
+          {totalPoints > 5000 && (
+            <p className="hint warn">Large grid. Expect a long run, especially above Balanced resolution.</p>
+          )}
           {hasData && (
-            <div style={{ marginTop: 8, fontSize: "0.8rem", color: "#888" }}>
-              <div>Normal regime: {exportDataset.normal.length} pts</div>
-              <div>Min-angle regime: {exportDataset.min.length} pts</div>
-              <div>Max-angle regime: {exportDataset.max.length} pts</div>
+            <div className="regime-list">
+              <span>Free pitch</span><b>{exportDataset.normal.length}</b>
+              <span>At min pitch</span><b>{exportDataset.min.length}</b>
+              <span>At max pitch</span><b>{exportDataset.max.length}</b>
             </div>
           )}
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

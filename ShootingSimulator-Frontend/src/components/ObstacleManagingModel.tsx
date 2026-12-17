@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { Close, Recenter } from "./Icons";
 import type { SharedConfig, ObstacleConfig } from "../types";
 import "./ObstacleManagingModel.css";
 
@@ -54,6 +55,10 @@ export default function ObstacleManagingModel({
   // --- Keyboard Deletion Listener ---
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
       // Don't trigger if the user is typing inside an input field
       if (
         e.target instanceof HTMLInputElement ||
@@ -340,10 +345,10 @@ export default function ObstacleManagingModel({
   const viewBoxStr = `${panX} ${panY} ${GRID_WIDTH_M} ${GRID_HEIGHT_M}`;
 
   return (
-    <div className="env-editor-overlay">
-      <div className="env-editor-modal">
+    <div className="env-editor-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="env-editor-modal" role="dialog" aria-modal="true" aria-label="Field editor">
         <div className="env-editor-header">
-          <h2>Obstacle Managing</h2>
+          <h2>Field editor</h2>
           <div className="header-controls">
             <button
               className="reset-cam-btn"
@@ -352,23 +357,23 @@ export default function ObstacleManagingModel({
                 setPanY(DEFAULT_Y);
               }}
             >
-              Reset Camera
+              <Recenter size={14} /> Reset view
             </button>
             <div className="header-divider" />
             <button
               className="add-btn circle"
               onClick={() => handleAddObstacle("CIRCLE")}
             >
-              + Circle
+              <i className="shape-dot circle" /> Add circle
             </button>
             <button
               className="add-btn poly"
               onClick={() => handleAddObstacle("POLYGON")}
             >
-              + Polygon
+              <i className="shape-dot poly" /> Add polygon
             </button>
-            <button className="close-btn" onClick={onClose}>
-              ✕
+            <button className="close-btn" onClick={onClose} title="Close (Esc)" aria-label="Close field editor">
+              <Close />
             </button>
           </div>
         </div>
@@ -526,7 +531,7 @@ export default function ObstacleManagingModel({
             </svg>
             <div className="env-editor-footer">
               <p>
-                ℹ️ <b>Drag background</b> to pan. <b>Drag shapes</b> to move
+                <b>Drag background</b> to pan. <b>Drag shapes</b> to move
                 them. Select an obstacle and press <b>Backspace</b> to delete.
               </p>
             </div>
@@ -537,7 +542,7 @@ export default function ObstacleManagingModel({
             <h3>Properties</h3>
             {obstacles.length === 0 && (
               <p className="no-props">
-                No obstacles. Add one from the top bar.
+                Nothing here yet. Add a circle or polygon from the top bar.
               </p>
             )}
 
@@ -568,9 +573,10 @@ export default function ObstacleManagingModel({
                         e.stopPropagation();
                         handleRemoveObstacle(obs.id);
                       }}
-                      title="Delete Obstacle"
+                      title="Delete obstacle"
+                      aria-label="Delete obstacle"
                     >
-                      ✕
+                      <Close size={14} />
                     </button>
                   </div>
 

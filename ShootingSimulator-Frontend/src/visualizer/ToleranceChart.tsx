@@ -46,7 +46,7 @@ export default function ToleranceChart({ tolerance, optimalVelocity, optimalAngl
 
     // 2. Draw Grid and Axes
     ctx.beginPath();
-    ctx.strokeStyle = "#2a2a35";
+    ctx.strokeStyle = "rgba(255, 252, 235, 0.07)";
     ctx.lineWidth = 1;
     
     // X-Axis (Velocity)

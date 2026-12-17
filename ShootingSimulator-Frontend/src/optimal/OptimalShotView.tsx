@@ -12,9 +12,11 @@ import CostChart from "../visualizer/CostChart";
 import ToleranceGraph from "./ToleranceGraph";
 import TrajectorySidebar from "../visualizer/TrajectorySidebar";
 import RobustnessChart from "../visualizer/RobustnessChart";
+import CanvasControls from "../visualizer/CanvasControls";
 
 interface Props {
   isConnected: boolean;
+  isCalculating: boolean;
   results: OptimalResults;
   sendMessage: (payload: any, showTime?: boolean) => void;
   sharedConfig: SharedConfig;
@@ -26,6 +28,7 @@ interface Props {
 
 export default function OptimalShotView({
   isConnected,
+  isCalculating,
   results,
   sendMessage,
   sharedConfig,
@@ -44,7 +47,7 @@ export default function OptimalShotView({
 
   // Viewport States for the Trajectory Canvas
   const DEFAULT_ZOOM = 100;
-  const DEFAULT_PAN = { x: 900, y: 50 };
+  const DEFAULT_PAN = { x: 680, y: 50 };
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
   const [pan, setPan] = useState<Translation2d>(DEFAULT_PAN);
 
@@ -95,55 +98,29 @@ export default function OptimalShotView({
     ? results.trajectories
     : [];
 
-  console.log(results.velocityGapData);
-
   return (
-    <div className="sweep-view" style={{ display: "flex", gap: "20px" }}>
-      <div
-        className="charts-area"
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          gap: "20px",
-        }}
-      >
+    <div className="sweep-view">
+      <div className="charts-area">
         <div className="charts-header">
-          <div className="status-indicator">
-            <span
-              className={`status-dot ${isConnected ? "connected" : "disconnected"}`}
-            ></span>
-            <span className="status-text">
-              {isConnected ? "Solver Linked" : "Awaiting Connection..."}
+          <div className="view-heading">
+            <h2 className="view-title">Optimal shot</h2>
+            <span className="view-meta">
+              Scores the velocity gap between the near-edge and far-edge shots at each pitch.
             </span>
           </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: "15px" }}>
-            <span className="hint">
-              Scroll: Zoom • Drag: Pan • Click/Drag: Target/Origin
-            </span>
-            <button
-              className="calculate-btn"
-              onClick={resetView}
-              style={{ padding: "6px 12px" }}
-            >
-              Reset View
-            </button>
-          </div>
+          <CanvasControls onReset={resetView} />
         </div>
 
-        <div
-          className="view-panel"
-          style={{
-            border: "1px solid #2a2a35",
-            borderRadius: "8px",
-            overflow: "hidden",
-            minHeight: "400px",
-          }}
-        >
-          <h3 style={{ margin: "15px", color: "#fff", fontSize: "1rem" }}>
-            Trajectory Boundaries
-          </h3>
+        <section className="view-panel flush canvas">
+          <header className="panel-header">
+            <h3 className="panel-title">Trajectory boundaries</h3>
+            <div className="legend">
+              <span className="legend-item"><i className="legend-swatch" style={{ background: "#5fcf8a" }} />Near edge</span>
+              <span className="legend-item"><i className="legend-swatch" style={{ background: "#ef6a5e" }} />Far edge</span>
+              <span className="legend-item"><i className="legend-swatch" style={{ background: "#f5d409" }} />Best</span>
+            </div>
+          </header>
+          <div className="canvas-frame">
           <TrajectoryCanvas
             initialX={initialX}
             setInitialX={setInitialX}
@@ -151,24 +128,18 @@ export default function OptimalShotView({
             updateConfig={updateConfig}
             trajectoryGroups={[
               {
-                trajectories: trajectories.map(
-                  (couple) => couple.closeTrajectory,
-                ),
-                color: "rgba(0, 255, 136, 0.6)",
+                trajectories: trajectories.map((couple) => couple.closeTrajectory),
+                color: "rgba(95, 207, 138, 0.55)",
                 lineWidth: 1.5,
               },
               {
-                trajectories: trajectories.map(
-                  (couple) => couple.farTrajectory,
-                ),
-                color: "rgba(255, 68, 68, 0.6)",
+                trajectories: trajectories.map((couple) => couple.farTrajectory),
+                color: "rgba(239, 106, 94, 0.55)",
                 lineWidth: 1.5,
               },
               {
-                trajectories: results.bestTrajectory
-                  ? [results.bestTrajectory]
-                  : [],
-                color: "rgba(68, 136, 255, 0.6)",
+                trajectories: results.bestTrajectory ? [results.bestTrajectory] : [],
+                color: "#f5d409",
                 lineWidth: 3,
               },
             ]}
@@ -180,82 +151,44 @@ export default function OptimalShotView({
             isLockedOriginX={isLockedOriginX}
             isLockedOriginY={isLockedOriginY}
           />
-        </div>
+          </div>
+        </section>
 
-        <div style={{ display: "flex", gap: "20px", marginTop: "20px" }}>
-          <div
-            className="view-panel"
-            style={{
-              flex: 1,
-              border: "1px solid #2a2a35",
-              borderRadius: "8px",
-              padding: "15px",
-            }}
-          >
-            <h3
-              style={{
-                margin: "0 0 10px 0",
-                fontSize: "1rem",
-                color: "#fff",
-              }}
-            >
-              Trajectory Robustness
-            </h3>
+        <div className="panel-row">
+          <section className="view-panel">
+            <header className="panel-header">
+              <h3 className="panel-title">Robustness by pitch</h3>
+              <span className="panel-sub">lower is more forgiving</span>
+            </header>
             <RobustnessChart
               data={results.robustnessData}
-              bestAngle={
-                parseVelocityVector(
-                  results.bestTrajectory?.initialShootingVelocity,
-                ).angle
-              }
+              bestAngle={parseVelocityVector(results.bestTrajectory?.initialShootingVelocity).angle}
               minAngle={sharedConfig.hardware.minAngle}
               maxAngle={sharedConfig.hardware.maxAngle}
             />
-          </div>
-          <div
-            className="view-panel"
-            style={{
-              flex: 1,
-              border: "1px solid #2a2a35",
-              borderRadius: "8px",
-              padding: "15px",
-            }}
-          >
-            <h3
-              style={{
-                margin: "0 0 10px 0",
-                fontSize: "1rem",
-                color: "#fff",
-              }}
-            >
-              Trajectory Costs
-            </h3>
+          </section>
+          <section className="view-panel">
+            <header className="panel-header">
+              <h3 className="panel-title">Cost by pitch</h3>
+              <span className="panel-sub">the solver picks the minimum</span>
+            </header>
             <CostChart
               data={results.costData}
               minAngle={sharedConfig.hardware.minAngle}
               maxAngle={sharedConfig.hardware.maxAngle}
               maxLimit={10}
             />
-          </div>
+          </section>
         </div>
 
-        {/* Bottom Half: The Velocity vs Angle Tolerance Graph */}
-        <div
-          className="view-panel"
-          style={{
-            border: "1px solid #2a2a35",
-            borderRadius: "8px",
-            padding: "15px",
-            minHeight: "400px",
-          }}
-        >
-          <h3 style={{ margin: "0 0 15px 0", color: "#fff", fontSize: "1rem" }}>
-            Tolerance Basin & Ellipse Fit
-          </h3>
+        <section className="view-panel tall">
+          <header className="panel-header">
+            <h3 className="panel-title">Tolerance basin and ellipse fit</h3>
+            <span className="panel-sub">velocity × pitch combinations that still score</span>
+          </header>
+          <div className="graph-frame">
           <ToleranceGraph
-            closeTrajectories={trajectories.map(
-              (couple) => couple.closeTrajectory,
-            )}
+            closeTrajectories={trajectories.map((couple) => couple.closeTrajectory)}
             farTrajectories={trajectories.map((couple) => couple.farTrajectory)}
             bestTrajectory={results.bestTrajectory}
             hardwareConfig={sharedConfig.hardware}
@@ -274,12 +207,15 @@ export default function OptimalShotView({
               },
             ]}
           />
-        </div>
+          </div>
+        </section>
       </div>
 
       <TrajectorySidebar
+        status={!isConnected ? "offline" : isCalculating ? "solving" : "ready"}
         bestTrajectory={results.bestTrajectory}
         amountOfTrajectories={trajectories.length}
+        candidateNoun="pitch angles"
         initialX={initialX}
         setInitialX={setInitialX}
         isLockedY={isLockedY}
