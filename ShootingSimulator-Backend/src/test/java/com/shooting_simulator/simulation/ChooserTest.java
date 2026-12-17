@@ -80,7 +80,7 @@ class ChooserTest {
 
     @ParameterizedTest(name = "d={0} m")
     @CsvSource({"2", "4", "6"})
-    void centerToleranceSidesMatchTheirDirectionAndSubtractTheHardwareError(double distance) {
+    void centerToleranceSidesMatchTheirDirectionSubtractTheHardwareErrorAndShrinkTogether(double distance) {
         // "Positive" means pitch up / more speed everywhere else: the robot's willHitTarget, the OPTIMAL
         // chooser and the frontend's ToleranceChart. Each side's room must come from a nudge in that
         // direction, minus the hardware error margin (angleError / velocityError).
@@ -98,11 +98,15 @@ class ChooserTest {
         double faster = landing(solver.simulateTrajectory(speed + eps, pitch, false, true, false));
         double slower = landing(solver.simulateTrajectory(speed - eps, pitch, false, true, false));
 
+        // That linear estimate is then shrunk as a whole (Chooser.shrinkUntilEveryShotInsideHits) until the shots
+        // on its edge really hit, so every side is the estimate times the same scale, at most 1.
+        // WillHitTargetTest checks that the result is actually safe.
         Tolerance tol = best.getTolerance();
-        assertEquals(room(up - center, eps) - hw.angleError, tol.getAnglePositive(), 1e-9, "pitch-up room");
-        assertEquals(room(center - down, eps) - hw.angleError, tol.getAngleNegative(), 1e-9, "pitch-down room");
-        assertEquals(room(faster - center, eps) - hw.velocityError, tol.getVelocityPositive(), 1e-9, "faster room");
-        assertEquals(room(center - slower, eps) - hw.velocityError, tol.getVelocityNegative(), 1e-9, "slower room");
+        double scale = tol.getAnglePositive() / (room(up - center, eps) - hw.angleError);
+        assertTrue(scale > 0.5 && scale <= 1 + 1e-9, "shrunk by a sane amount, never grown: scale " + scale);
+        assertEquals(scale * (room(center - down, eps) - hw.angleError), tol.getAngleNegative(), 1e-9, "pitch-down room");
+        assertEquals(scale * (room(faster - center, eps) - hw.velocityError), tol.getVelocityPositive(), 1e-9, "faster room");
+        assertEquals(scale * (room(center - slower, eps) - hw.velocityError), tol.getVelocityNegative(), 1e-9, "slower room");
     }
 
     private static double landing(Trajectory t) {

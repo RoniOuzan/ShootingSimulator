@@ -137,13 +137,14 @@ public class TrajectoryCenterChooser extends Chooser {
         double slope = (dPos_dVelAvg != 0) ? -(dPos_dAngleAvg / dPos_dVelAvg) : 0;
         double ellipseAngleDegrees = Math.toDegrees(Math.atan(slope));
 
-        trajectory.setTolerance(new Tolerance(
+        Tolerance estimate = new Tolerance(
                 Math.max(0, velTolerancePlus - this.physicalValues.velocityError),
                 Math.max(0, velToleranceMinus - this.physicalValues.velocityError),
                 Math.max(0, angleTolerancePlus - this.physicalValues.angleError),
                 Math.max(0, angleToleranceMinus - this.physicalValues.angleError),
                 ellipseAngleDegrees
-        ));
+        );
+        trajectory.setTolerance(shrinkUntilEveryShotInsideHits(trajectory, estimate, this.builder));
     }
 
     private Trajectory findBestTrajectoryForPhase(boolean isFlat) {

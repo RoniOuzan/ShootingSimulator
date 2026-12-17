@@ -82,6 +82,8 @@ public class TrajectoryOptimalChooser extends Chooser {
                     ? bestFlat : bestLob;
 
         trajectory.calculateTolerance();
+        Trajectory optimal = trajectory.getOptimalTrajectory();
+        optimal.setTolerance(shrinkUntilEveryShotInsideHits(optimal, optimal.getTolerance(), this.centerBuilder));
         return trajectory;
     }
 

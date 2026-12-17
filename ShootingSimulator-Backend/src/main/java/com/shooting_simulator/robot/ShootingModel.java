@@ -332,12 +332,13 @@ public abstract class ShootingModel {
         double deltaVel = velocity - idealVelocity;
         double deltaPitch = pitch.getDegrees() - idealPitchDeg;
 
-        // Rotate our deltas to align with the tilted axes of the ellipse
+        // Rotate our deltas into the ellipse's own axes. The simulator tilts the ellipse by rotating
+        // (pitch, velocity) by +ellipseAngle, so undo that here: rotate by -ellipseAngle.
         double cosA = Math.cos(ellipseAngleRad);
         double sinA = Math.sin(ellipseAngleRad);
 
-        double xAligned = (deltaVel * cosA) + (deltaPitch * sinA);
-        double yAligned = -(deltaVel * sinA) + (deltaPitch * cosA);
+        double xAligned = (deltaVel * cosA) - (deltaPitch * sinA);  // velocity axis
+        double yAligned = (deltaVel * sinA) + (deltaPitch * cosA);  // pitch axis
 
         // Select the correct asymmetric bounds depending on which quadrant we are in
         double rx = (xAligned > 0) ? velTolPlus : velTolMinus;

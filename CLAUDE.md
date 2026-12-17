@@ -46,6 +46,7 @@ cd ShootingSimulator-Backend
 - `TrajectorySolverPhysicsTest`: with no drag and no lift, the solver must match the closed-form parabola exactly. Also covers drag, spin, obstacles, hardware limits, and the sign of `radialVelocity` (positive means moving toward the target).
 - `ChooserTest`: property checks for both `SimulationType`s, plus **golden values** at FAST resolution. A deliberate change to the physics or the cost function will fail the golden table. Re-check the new numbers and update the table in the same change.
 - `ShootingModelTest`: runs the exported robot code in `robot/` with no simulator. Generated derivatives must match finite differences, and `getPreset` feedforward must match how its setpoints change over time.
+- `WillHitTargetTest`: over a grid of pitch/speed errors around each chooser's best shot, whenever the robot's `willHitTarget` says shoot, the simulated shot must hit even with the hardware off by its error margin. Its cases include an obstacle, a vertical target and zero-width tolerances, which broke earlier versions.
 - `SurfacePacketTest`: sends a surface request shaped exactly like the Surface tab's (the shooter height arrives as `origin.initialY`) and checks every grid point against the simulator run directly.
 - `TestFixtures` holds the shared config, mirroring the frontend's `DEFAULT_CONFIG`.
 
@@ -76,7 +77,7 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
   - `optimal/TrajectoryOptimalChooser` builds `TrajectoryCouple`s (the shots that just reach the near and far edges of the target) and optimizes over the velocity gap between them.
 - `SimulationType` (CENTER/OPTIMAL) is the factory the sweep packets use to choose a chooser per grid point.
 - Resolution presets (`CenterResolution`, `OptimalResolution`: FAST/BALANCED/ACCURATE/ORBIT) set the time step and the search tolerances. ORBIT is very slow.
-- `Tolerance` stores the asymmetric velocity/angle error window and the error-ellipse angle around the best shot.
+- `Tolerance` stores the asymmetric velocity/angle error window and the error-ellipse angle around the best shot. Both choosers start from an estimate, then `Chooser.shrinkUntilEveryShotInsideHits` walks outward from the best shot along rays through the ellipse and scales it down to stop just before the first shot that misses with the hardware error added (zero if the best shot itself fails that). The ellipse is the (velocity, pitch) axes rotated by `ellipseAngle`; the simulator, the frontend's `ToleranceGraph` and the exported `ShootingModel` must all use that same rotation.
 - Coordinates: 2D side view in meters. The target is around `target.center`; sweeps place the shooter at `x = -distance`.
 - **Radial velocity sign:** positive means the robot is moving *toward* the target. This holds in the simulator (added to +x) and in the exported robot code (`decomposeVelocity`). The rate of change of distance is therefore `-radialVelocity`, and the chain-rule feedforward in `ShootingModel` depends on that. Changing the convention on one side alone breaks the exported feedforward. `ShootingModelTest` catches that only when the backend `robot/` copies are kept in sync with the template.
 - `SurfacePacket` sweeps a (distance × radial velocity) grid with a parallel stream. Results are rounded to 3 decimals; points with no solution are `null`.
