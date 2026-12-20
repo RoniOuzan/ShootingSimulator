@@ -147,6 +147,34 @@ class ShootingModelTest {
                 "a pitch margin wider than the tolerance leaves no room to shoot");
     }
 
+    @Test
+    void flywheelSpeedIsHeldAtItsLimits() {
+        // 4 m out, driving in at 1 m/s and accelerating: the flywheel speed is changing, so it has feedforward.
+        Translation2d origin = new Translation2d(TARGET.getX() - 4, 0);
+        Translation2d velocity = new Translation2d(1, 0);
+        Translation2d acceleration = new Translation2d(0.5, 0);
+        ShootingPreset free = model.getPreset(origin, velocity, acceleration, TARGET);
+        assertNotEquals(0, free.getDVelocity(), "the speed is changing, so it has feedforward");
+
+        double speed = free.getVelocity();
+        ShootingModel slowFlywheel = withFlywheelLimits(speed - 3, speed - 0.5);
+        ShootingPreset capped = slowFlywheel.getPreset(origin, velocity, acceleration, TARGET);
+        assertEquals(speed - 0.5, capped.getVelocity(), 1e-12, "held at the flywheel's top speed");
+        assertEquals(0, capped.getDVelocity(), 1e-12, "a held speed doesn't change, so no flywheel feedforward");
+        assertEquals(free.getPitch().getDegrees(), capped.getPitch().getDegrees(), 1e-12, "the pitch is unaffected");
+
+        ShootingModel fastFlywheel = withFlywheelLimits(speed + 0.5, speed + 3);
+        assertEquals(speed + 0.5, fastFlywheel.getPreset(origin, velocity, acceleration, TARGET).getVelocity(), 1e-12,
+                "held at the flywheel's lowest speed");
+    }
+
+    private static ShootingModel withFlywheelLimits(double min, double max) {
+        return new GeneratedShooterModel() {
+            @Override protected double getMinFlywheelVelocity() { return min; }
+            @Override protected double getMaxFlywheelVelocity() { return max; }
+        };
+    }
+
     private static ShootingModel withMargins(double velocity, double pitch) {
         return new GeneratedShooterModel() {
             @Override protected double[][] getCellVelocityMargins() { return new double[][]{{velocity}}; }

@@ -136,16 +136,13 @@ public class TrajectoryCouple {
             double testVel = optVel + (deltaAngle * slope);
 
             // Fetch upper and lower bounds at this new test angle
-            Trajectory closeTraj = this.closeBuilder.findTrajectoryForAngle(testAngle, isFlat, false);
-            Trajectory farTraj = this.farBuilder.findTrajectoryForAngle(testAngle, isFlat, false);
-
-            // Check if we hit a mechanical limit (impossible shot)
-            if (closeTraj == null || farTraj == null || !closeTraj.isHitTarget() || !farTraj.isHitTarget()) {
-                break;
+            double[] bounds = scoringVelocities(testAngle, isFlat);
+            if (bounds == null) {
+                break; // no speed scores at this pitch
             }
 
-            double lowerVelBound = closeTraj.getInitialShootingVelocity().getNorm();
-            double upperVelBound = farTraj.getInitialShootingVelocity().getNorm();
+            double lowerVelBound = bounds[0];
+            double upperVelBound = bounds[1];
 
             // If our ellipse's center axis crosses the red or green curves, the basin ends here
             if (testVel <= lowerVelBound || testVel >= upperVelBound) {
@@ -179,15 +176,13 @@ public class TrajectoryCouple {
             double testAngle = optAngle + rotDx;
             double testVel = optVel + rotDy;
 
-            Trajectory closeTraj = this.closeBuilder.findTrajectoryForAngle(testAngle, isFlat, false);
-            Trajectory farTraj = this.farBuilder.findTrajectoryForAngle(testAngle, isFlat, false);
-
-            if (closeTraj == null || farTraj == null || !closeTraj.isHitTarget() || !farTraj.isHitTarget()) {
+            double[] bounds = scoringVelocities(testAngle, isFlat);
+            if (bounds == null) {
                 return false;
             }
 
-            double lowerBound = closeTraj.getInitialShootingVelocity().getNorm();
-            double upperBound = farTraj.getInitialShootingVelocity().getNorm();
+            double lowerBound = bounds[0];
+            double upperBound = bounds[1];
 
             if (testVel <= lowerBound || testVel >= upperBound) {
                 return false;
@@ -195,6 +190,37 @@ public class TrajectoryCouple {
         }
 
         return true;
+    }
+
+    /**
+     * The exit speeds that score at this pitch: from the shot that just reaches the near edge of the target
+     * to the one that just reaches the far edge. If an edge would need a speed the flywheel can't reach,
+     * the flywheel's limit is the bound instead: the edge search ends at that limit when even the slowest
+     * shot passes the near edge (or even the fastest falls short of the far edge), so every reachable speed
+     * up to the other edge still scores.
+     *
+     * @return {lowest, highest} scoring speed, or null if no speed scores
+     */
+    private double[] scoringVelocities(double angle, boolean isFlat) {
+        Trajectory closeTraj = this.closeBuilder.findTrajectoryForAngle(angle, isFlat, false);
+        Trajectory farTraj = this.farBuilder.findTrajectoryForAngle(angle, isFlat, false);
+        if (closeTraj == null || farTraj == null) {
+            return null;
+        }
+
+        double atLimit = 1e-3 + this.resolution.getVelocity();
+        double closeVel = closeTraj.getInitialShootingVelocity().getNorm();
+        double farVel = farTraj.getInitialShootingVelocity().getNorm();
+
+        double lower = closeTraj.isHitTarget() ? closeVel
+                : closeVel <= this.physicalValues.minVel + atLimit ? this.physicalValues.minVel : Double.NaN;
+        double upper = farTraj.isHitTarget() ? farVel
+                : farVel >= this.physicalValues.maxVel - atLimit ? this.physicalValues.maxVel : Double.NaN;
+
+        if (Double.isNaN(lower) || Double.isNaN(upper) || lower >= upper) {
+            return null;
+        }
+        return new double[]{lower, upper};
     }
 
     public double calculateVelocityGap(double angle, boolean isFlat) {
