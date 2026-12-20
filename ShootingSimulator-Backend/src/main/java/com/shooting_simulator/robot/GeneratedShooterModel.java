@@ -51,6 +51,12 @@ public class GeneratedShooterModel extends ShootingModel {
     protected double getMaxAngle() { return 79; }
 
     @Override
+    protected double getMinFlywheelVelocity() { return 4; }
+
+    @Override
+    protected double getMaxFlywheelVelocity() { return 12; }
+
+    @Override
     protected double getTargetRadius() { return 0.5; }
 
     @Override

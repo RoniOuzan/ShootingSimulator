@@ -130,6 +130,8 @@ class WillHitTargetTest {
 
         @Override protected double getMaxAngle() { return limits.maxAngle; }
         @Override protected double getMinAngle() { return limits.minAngle; }
+        @Override protected double getMinFlywheelVelocity() { return limits.minVel; }
+        @Override protected double getMaxFlywheelVelocity() { return limits.maxVel; }
         @Override protected double getTargetRadius() { return TARGET_RADIUS; }
         @Override protected double[] getGridDistances() { return new double[]{0, 100}; }
         @Override protected double[] getGridRadialVelocities() { return new double[]{-100, 100}; }

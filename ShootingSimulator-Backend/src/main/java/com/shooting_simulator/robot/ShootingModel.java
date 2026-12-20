@@ -15,6 +15,12 @@ public abstract class ShootingModel {
     /** @return The minimum physical pitch angle of the shooter pivot. */
     protected abstract double getMinAngle();
 
+    /** @return The lowest exit velocity the flywheel can reach (m/s). */
+    protected abstract double getMinFlywheelVelocity();
+
+    /** @return The highest exit velocity the flywheel can reach (m/s). */
+    protected abstract double getMaxFlywheelVelocity();
+
     /** @return The target radius in meters. */
     protected abstract double getTargetRadius();
 
@@ -262,13 +268,17 @@ public abstract class ShootingModel {
         double rawPitchDegrees = getAngle(distanceMeters, radialVelocityMps);
         double pitchDegrees = getTargetAngle(distanceMeters, radialVelocityMps);
         boolean pitchHeld = pitchDegrees != rawPitchDegrees;
-        double flywheelVelocityMps = getVelocity(pitchDegrees, distanceMeters, radialVelocityMps);
+        // Never ask for a speed the flywheel can't reach: outside the usable cells the polynomials extrapolate.
+        double rawFlywheelVelocityMps = getVelocity(pitchDegrees, distanceMeters, radialVelocityMps);
+        double flywheelVelocityMps = clamp(rawFlywheelVelocityMps, getMinFlywheelVelocity(), getMaxFlywheelVelocity());
+        boolean flywheelHeld = flywheelVelocityMps != rawFlywheelVelocityMps;
         double flightTimeSeconds = getFlightTime(pitchDegrees, distanceMeters, radialVelocityMps);
 
         // Multivariable Chain Rule for Time Derivatives (d/dt)
         // A pitch held at the pivot limit doesn't move, so it gets no feedforward.
         double pitchVelRadPerSec = pitchHeld ? 0 : getPitchVelocity(distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
-        double flywheelAccelerationMpsSq = getVelocityAcceleration(pitchDegrees, distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
+        // Likewise a flywheel speed held at its limit.
+        double flywheelAccelerationMpsSq = flywheelHeld ? 0 : getVelocityAcceleration(pitchDegrees, distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
 
         // Tangential Yaw Calculation (Isolating lateral drift). Yaw is pure geometry, so it uses the real distance.
         Rotation2d angleToTarget = target.minus(origin).getAngle();
