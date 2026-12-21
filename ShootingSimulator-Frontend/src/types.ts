@@ -14,7 +14,26 @@ export interface AerodynamicParams {
   dragCoeff: number;
   spinRPSPerMS: number;
   shape: ProjectileShape;
+  /** Lift coefficient for every shape but BALL (whose lift comes from spin). Unset means the shape's default. */
+  liftCoeff?: number;
 }
+
+/** Each shape's lift coefficient when none is set. Must match the backend's ProjectileShape. Unused for BALL. */
+export const DEFAULT_LIFT_COEFF: Record<ProjectileShape, number> = {
+  BALL: 0,
+  RING: 0.05,
+  DISK: 0,
+  FRISBEE: 0.15,
+  FOOTBALL: 0.12,
+};
+
+/** A ball's lift comes from its spin; every other shape flies with a fixed lift coefficient. */
+export const liftFromSpin = (shape: ProjectileShape) => shape === "BALL";
+
+export const liftCoeffOf = (aero: AerodynamicParams) => aero.liftCoeff ?? DEFAULT_LIFT_COEFF[aero.shape];
+
+/** The value calibration fits as "lift": the spin for a ball, the lift coefficient otherwise. */
+export const liftValueOf = (aero: AerodynamicParams) => (liftFromSpin(aero.shape) ? aero.spinRPSPerMS : liftCoeffOf(aero));
 
 export interface HardwareLimits {
   minAngle: number;

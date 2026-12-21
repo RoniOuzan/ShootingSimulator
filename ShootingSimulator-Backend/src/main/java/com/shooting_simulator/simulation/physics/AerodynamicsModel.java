@@ -9,10 +9,12 @@ public class AerodynamicsModel {
 
     private final PhysicalValues physicalValues;
     private final ProjectileShape shape;
+    private final double liftCoeff;
 
     public AerodynamicsModel(PhysicalValues physicalValues) {
         this.physicalValues = physicalValues;
         this.shape = ProjectileShape.valueOf(physicalValues.shape);
+        this.liftCoeff = this.shape.liftCoeff(physicalValues);
     }
 
     public Translation2d calculateAcceleration(Translation2d velocity) {
@@ -53,7 +55,8 @@ public class AerodynamicsModel {
                 radius,
                 innerRadius,
                 area,
-                AIR_DENSITY
+                AIR_DENSITY,
+                this.liftCoeff
         );
 
         double accMag = forceMag / this.physicalValues.mass;

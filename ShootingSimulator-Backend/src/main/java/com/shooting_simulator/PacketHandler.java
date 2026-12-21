@@ -15,7 +15,8 @@ public class PacketHandler {
             "calculate", SimulatorPacket.class,
             "sweep", SweepPacket.class,
             "surface", SurfacePacket.class,
-            "optimal", OptimalPacket.class
+            "optimal", OptimalPacket.class,
+            "calibrate", CalibratePacket.class
     );
 
     public PacketHandler(SimulatorServer server) {

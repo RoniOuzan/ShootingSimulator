@@ -24,6 +24,8 @@
 
 .exporter-tabs {
   display: flex;
+  flex-wrap: wrap; /* four file tabs don't fit beside the copy button on narrow panels */
+  min-width: 0;
   gap: 2px;
   padding: 2px;
   background: var(--bg-input);
@@ -40,6 +42,7 @@
   font-family: var(--font-mono);
   font-size: 0.78rem;
   font-weight: 500;
+  white-space: nowrap;
   border-radius: var(--radius-sm);
   border: none;
   background: transparent;
@@ -67,6 +70,8 @@
   gap: 8px;
   height: 30px;
   padding: 0 14px;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 0.8rem;
   font-weight: 650;
   border: none;
