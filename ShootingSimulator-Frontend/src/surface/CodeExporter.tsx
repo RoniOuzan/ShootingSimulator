@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import "./CodeExporter.css"; // IMPORTANT: Import the new CSS file
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
 import { liftCoeffOf, type SharedConfig } from "../types";
+import { buildMechanismCode, UNCALIBRATED_MECHANISM, type ExportMechanism } from "./mechanismExport";
 
 export interface DataPoint {
   distance: number;
@@ -31,6 +32,8 @@ interface Props {
   datasetCounts?: { normal: number; min: number; max: number };
   /** The sweep grid the exported polynomials were fitted on, and which of its points had a shot. */
   sweepGrid?: SweepGrid;
+  /** The calibration ShooterMechanism.java converts hood angle and wheel speed with (null: not calibrated). */
+  mechanism?: ExportMechanism | null;
 }
 
 export interface SweepGrid {
@@ -812,12 +815,13 @@ ${javaTable(grid.cellPitchMargins, grid.distances)}
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-type Tab = "preset" | "model" | "generated";
+type Tab = "preset" | "model" | "generated" | "mechanism";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "preset", label: "ShootingPreset.java", icon: "📦" },
   { id: "model", label: "ShootingModel.java", icon: "📐" },
   { id: "generated", label: "GeneratedShooterModel.java", icon: "⚙️" },
+  { id: "mechanism", label: "ShooterMechanism.java", icon: "🔧" },
 ];
 
 export default function CodeExporter({
@@ -825,6 +829,7 @@ export default function CodeExporter({
   sharedConfig,
   datasetCounts,
   sweepGrid = EMPTY_GRID,
+  mechanism = null,
 }: Props) {
   const [tab, setTab] = useState<Tab>("generated");
   const [copied, setCopied] = useState(false);
@@ -838,7 +843,8 @@ export default function CodeExporter({
     preset: buildPresetCode(),
     model: buildAbstractModelCode(),
     generated: buildGeneratedCode(models, sharedConfig, totalPoints, sweepGrid),
-  }), [models, sharedConfig, totalPoints, sweepGrid]);
+    mechanism: buildMechanismCode(mechanism ?? UNCALIBRATED_MECHANISM),
+  }), [models, sharedConfig, totalPoints, sweepGrid, mechanism]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(codes[tab]);
@@ -892,6 +898,12 @@ export default function CodeExporter({
         </div>
         
         <div className="footer-metrics">
+          <span title="ShooterMechanism.java: hood angle and wheel speed from the Calibration tab">
+            Hood &amp; wheel:{" "}
+            <span className="metric-highlight">
+              {mechanism?.source ? `calibrated ${mechanism.source.date}` : "not calibrated (hood = pitch, wheel = exit speed)"}
+            </span>
+          </span>
           {hasData && (
             <span>
               Total Dataset: <span className="metric-highlight">{totalPoints.toLocaleString()} points</span>

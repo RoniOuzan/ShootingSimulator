@@ -2,15 +2,46 @@ import { CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Scatte
 import { CHART, axisProps, legendStyle } from "../components/chartTheme";
 import { ChartTooltip } from "../components/ChartParts";
 import { liftFromSpin, liftValueOf, type AerodynamicParams } from "../types";
+import type { ExportMechanism } from "../surface/mechanismExport";
 import { STATUS_LABEL, STATUS_TONE, type CalibrationResult, type Determination, type Mechanism, type ParsedShot } from "./calibration";
 
 interface Props {
   result: CalibrationResult;
   shots: ParsedShot[];
-  mechanism: Mechanism;
   aerodynamics: AerodynamicParams;
   onApply: (values: Partial<AerodynamicParams>) => void;
+  /** The hood-to-pitch line in the settings now (the fit used result.mechanism). */
+  currentMechanism: Mechanism;
+  /** The calibration the robot export uses now (null: not calibrated). */
+  exportMechanism: ExportMechanism | null;
+  onUseInExport: (mechanism: ExportMechanism) => void;
 }
+
+const round = (v: number, digits: number) => Number(v.toFixed(digits));
+
+/** The export's calibration from this fit, rounded to what matters. */
+function toExportMechanism(result: CalibrationResult): ExportMechanism {
+  return {
+    pitchAtZero: result.mechanism.pitchAtZero,
+    pitchPerHoodDegree: result.mechanism.pitchPerHoodDegree,
+    hoodRef: round(result.eta.hoodRef, 2),
+    efficiencyAtRef: round(result.eta.atRef, 5),
+    efficiencyPerHoodDegree: round(result.eta.slope, 6),
+    minHood: round(result.minHood, 2),
+    maxHood: round(result.maxHood, 2),
+    source: {
+      date: new Date().toISOString().slice(0, 10),
+      shots: result.explainedShots,
+      typicalMissCm: round(result.rms * 100, 1),
+    },
+  };
+}
+
+/** Same conversion, whenever and from however many shots it was made. */
+const sameConversion = (a: ExportMechanism, b: ExportMechanism) =>
+  a.pitchAtZero === b.pitchAtZero && a.pitchPerHoodDegree === b.pitchPerHoodDegree && a.hoodRef === b.hoodRef
+  && a.efficiencyAtRef === b.efficiencyAtRef && a.efficiencyPerHoodDegree === b.efficiencyPerHoodDegree
+  && a.minHood === b.minHood && a.maxHood === b.maxHood;
 
 const usable = (d: Determination) => d.status === "FITTED" || d.status === "LOOSE";
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -33,7 +64,9 @@ function FlightStat({ label, d, current, digits }: { label: string; d: Determina
   );
 }
 
-export default function CalibrationResults({ result, shots, mechanism, aerodynamics, onApply }: Props) {
+export default function CalibrationResults({
+  result, shots, aerodynamics, onApply, currentMechanism, exportMechanism, onUseInExport,
+}: Props) {
   const standing = result.shots.flatMap((s, i) => (s.eta != null && shots[i]?.radialVelocity === 0 ? [{ hood: shots[i].hood, eta: s.eta }] : []));
   const driving = result.shots.flatMap((s, i) => (s.eta != null && shots[i] && shots[i].radialVelocity !== 0 ? [{ hood: shots[i].hood, eta: s.eta }] : []));
   const line = [
@@ -62,13 +95,24 @@ export default function CalibrationResults({ result, shots, mechanism, aerodynam
   const hasChanges = changeNames.length > 0;
 
   const slope = result.eta.slope;
-  const snippet = [
-    "// From the exported model's pitch and exit speed to the shooter's setpoints (from calibration)",
-    `double hoodDegrees = (pitchDegrees - ${mechanism.pitchAtZero}) / ${mechanism.pitchPerHoodDegree};`,
-    "// Wheel efficiency = exit speed / wheel surface speed, by hood angle (from calibration)",
-    `double eta = ${result.etaAtMinHood.toFixed(4)} + (hoodDegrees - ${result.minHood.toFixed(1)}) * ${slope.toFixed(5)};`,
-    `// hood ${result.minHood.toFixed(1)}° -> ${result.etaAtMinHood.toFixed(3)},  hood ${result.maxHood.toFixed(1)}° -> ${result.etaAtMaxHood.toFixed(3)}`,
-    "double wheelSurfaceSpeed = exitSpeed / eta;",
+
+  // The robot export's hood and wheel conversion.
+  const forExport = toExportMechanism(result);
+  const fitMechanism = result.mechanism;
+  const mechanismChanged = fitMechanism.pitchAtZero !== currentMechanism.pitchAtZero
+    || fitMechanism.pitchPerHoodDegree !== currentMechanism.pitchPerHoodDegree;
+  const exportBlocker = result.explainedShots === 0 ? "No shot could be explained, so there is no efficiency to use."
+    : fitMechanism.pitchPerHoodDegree === 0 ? "The hood-to-pitch line needs a non-zero slope."
+    : forExport.efficiencyAtRef <= 0 ? "The fitted efficiency is not positive; check the shots."
+    : mechanismChanged ? "The hood-to-pitch line changed since this fit. Calibrate again."
+    : null;
+  const alreadyInExport = exportBlocker == null && exportMechanism != null && sameConversion(exportMechanism, forExport);
+  const sign = (v: number) => (v < 0 ? "−" : "+");
+  const conversion = [
+    `pitch      = ${fitMechanism.pitchAtZero} ${sign(fitMechanism.pitchPerHoodDegree)} ${Math.abs(fitMechanism.pitchPerHoodDegree)} × hood`,
+    `efficiency = ${forExport.efficiencyAtRef} ${sign(forExport.efficiencyPerHoodDegree)} ${Math.abs(forExport.efficiencyPerHoodDegree)} × (hood − ${forExport.hoodRef})`
+      + `   (held outside hood ${forExport.minHood}° to ${forExport.maxHood}°)`,
+    "wheel surface speed = exit speed / efficiency",
   ].join("\n");
 
   const speed = result.speedCheck;
@@ -156,13 +200,31 @@ export default function CalibrationResults({ result, shots, mechanism, aerodynam
       <section className="view-panel calib-robot">
         <header className="panel-header">
           <h3 className="panel-title">For the robot code</h3>
-          <button className="btn-secondary" onClick={() => void navigator.clipboard?.writeText(snippet)}>Copy</button>
+          <span className="panel-sub">ShooterMechanism.java in the Surface map export</span>
         </header>
-        <pre className="calib-code">{snippet}</pre>
+        <pre className="calib-code">{conversion}</pre>
         <p className="hint">
-          The exported model gives exit speed and pitch; this turns the exit speed into the flywheel's surface speed at
-          the hood angle the shot uses.
+          The exported ShootingModel stays physical (pitch and exit speed). ShooterMechanism turns each preset into
+          hood angle and wheel surface speed with their feedforward, and checks willHitTarget from the hood and wheel
+          sensors.
         </p>
+        <div className="calib-actions">
+          <button
+            className="calculate-btn"
+            onClick={() => onUseInExport(forExport)}
+            disabled={exportBlocker != null || alreadyInExport}
+          >
+            {alreadyInExport ? "The export already uses this" : "Use in the robot export"}
+          </button>
+          <span className="hint">
+            {exportBlocker
+              ?? (alreadyInExport
+                ? "Re-export from the Surface map tab if you haven't since."
+                : exportMechanism?.source
+                  ? `The export now uses the calibration from ${exportMechanism.source.date} (${exportMechanism.source.shots} shots).`
+                  : "The export is not calibrated yet: it treats hood angle as pitch and wheel speed as exit speed.")}
+          </span>
+        </div>
       </section>
     </>
   );

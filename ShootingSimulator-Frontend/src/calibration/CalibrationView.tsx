@@ -3,6 +3,7 @@ import { usePersistedState } from "../hooks/usePersistedState";
 import Section from "../components/Section";
 import { Play } from "../components/Icons";
 import { liftFromSpin, liftValueOf, type SharedConfig } from "../types";
+import type { ExportMechanism } from "../surface/mechanismExport";
 import ShotTable from "./ShotTable";
 import CalibrationResults from "./CalibrationResults";
 import {
@@ -24,12 +25,17 @@ interface Props {
   sendMessage: (payload: unknown, showTime?: boolean) => void;
   sharedConfig: SharedConfig;
   updateConfig: <K extends keyof SharedConfig>(section: K, updates: Partial<SharedConfig[K]>) => void;
+  /** The calibration the robot export uses now (null: not calibrated). */
+  exportMechanism: ExportMechanism | null;
+  onUseInExport: (mechanism: ExportMechanism) => void;
 }
 
 const presetOf = (m: Mechanism) =>
   MECHANISM_PRESETS.find((p) => p.mechanism && p.mechanism.pitchAtZero === m.pitchAtZero && p.mechanism.pitchPerHoodDegree === m.pitchPerHoodDegree)?.id ?? "custom";
 
-export default function CalibrationView({ isConnected, isCalculating, reply, sendMessage, sharedConfig, updateConfig }: Props) {
+export default function CalibrationView({
+  isConnected, isCalculating, reply, sendMessage, sharedConfig, updateConfig, exportMechanism, onUseInExport,
+}: Props) {
   const [rows, setRows] = usePersistedState<ShotRow[]>("calibration_shots", []);
   const [mechanism, setMechanism] = usePersistedState<Mechanism>("calibration_mechanism", { pitchAtZero: 0, pitchPerHoodDegree: 1 });
   const [measuredAt, setMeasuredAt] = usePersistedState<MeasuredAt>("calibration_measuredAt", "TARGET");
@@ -118,7 +124,7 @@ export default function CalibrationView({ isConnected, isCalculating, reply, sen
             </li>
             <li>
               <b>Calibrate,</b> check that every shot's “Model off” is within your measuring error, then use the
-              values and re-export from the Surface map tab.
+              values and the efficiency in the robot export, then re-export from the Surface map tab.
             </li>
           </ol>
         </Section>
@@ -132,9 +138,11 @@ export default function CalibrationView({ isConnected, isCalculating, reply, sen
           <CalibrationResults
             result={result}
             shots={shots}
-            mechanism={mechanism}
             aerodynamics={sharedConfig.aerodynamics}
             onApply={(values) => updateConfig("aerodynamics", values)}
+            currentMechanism={mechanism}
+            exportMechanism={exportMechanism}
+            onUseInExport={onUseInExport}
           />
         ) : (
           rows.length > 0 && !reply?.error && (

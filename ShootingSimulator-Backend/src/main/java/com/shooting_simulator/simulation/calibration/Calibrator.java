@@ -213,8 +213,11 @@ public class Calibrator {
     public record SpeedCheck(boolean enoughData, boolean significant, Double effectPercent, Double scatterPercent, String message) {
     }
 
-    /** {@code shape}: the shape fitted. Its lift values are the spin (rps per m/s) for a BALL, else a lift coefficient. */
-    public record CalibrationResult(Determination drag, Determination lift, String shape, EtaLine eta, double minHood, double maxHood,
+    /**
+     * {@code shape}: the shape fitted. Its lift values are the spin (rps per m/s) for a BALL, else a lift coefficient.
+     * {@code mechanism}: the hood-to-pitch line the efficiency was fitted with; the two only make sense together.
+     */
+    public record CalibrationResult(Determination drag, Determination lift, String shape, Mechanism mechanism, EtaLine eta, double minHood, double maxHood,
                                     double etaAtMinHood, double etaAtMaxHood, double rms, int explainedShots,
                                     List<ShotResult> shots, SpeedCheck speedCheck) {
     }
@@ -263,7 +266,7 @@ public class Calibrator {
         if (fitDrag && fitLift && dragUnknown != liftUnknown) {
             CalibrationResult refit = calibrate(!dragUnknown, !liftUnknown);
             return new CalibrationResult(dragUnknown ? drag : refit.drag(), liftUnknown ? lift : refit.lift(),
-                    refit.shape(), refit.eta(), refit.minHood(), refit.maxHood(), refit.etaAtMinHood(), refit.etaAtMaxHood(),
+                    refit.shape(), refit.mechanism(), refit.eta(), refit.minHood(), refit.maxHood(), refit.etaAtMinHood(), refit.etaAtMaxHood(),
                     refit.rms(), refit.explainedShots(), refit.shots(), refit.speedCheck());
         }
 
@@ -321,7 +324,7 @@ public class Calibrator {
         }
         // No shot could be explained at all (explainedShots is then 0): report a zero line, never NaN, which JSON cannot carry.
         EtaLine line = fit.line() != null ? fit.line() : new EtaLine(0, 0, 0);
-        return new CalibrationResult(drag, lift, this.shape.name(), line, minHood, maxHood,
+        return new CalibrationResult(drag, lift, this.shape.name(), this.mechanism, line, minHood, maxHood,
                 orZero(line.at(minHood)), orZero(line.at(maxHood)),
                 explained == 0 ? 0 : Math.sqrt(sumSq / explained), explained, shotResults, speedCheck(fit));
     }

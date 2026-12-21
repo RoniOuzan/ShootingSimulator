@@ -62,6 +62,8 @@ export interface CalibrationResult {
   lift: Determination;
   /** The shape this was fitted for. */
   shape: ProjectileShape;
+  /** The hood-to-pitch line the efficiency was fitted with. */
+  mechanism: Mechanism;
   eta: { hoodRef: number; atRef: number; slope: number };
   minHood: number;
   maxHood: number;

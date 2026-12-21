@@ -9,6 +9,7 @@ import { usePersistedState } from "./hooks/usePersistedState";
 import type { OptimalResults, SharedConfig, SimulationResults } from "./types";
 import OptimalShotView from "./optimal/OptimalShotView";
 import CalibrationView from "./calibration/CalibrationView";
+import type { ExportMechanism } from "./surface/mechanismExport";
 import type { CalibrationReply } from "./calibration/calibration";
 
 const DEFAULT_CONFIG: SharedConfig = {
@@ -99,6 +100,8 @@ export default function App() {
   const [sweepResults, setSweepResults] = useState<any[]>([]);
   const [surfaceResults, setSurfaceResults] = useState<any>({});
   const [calibrationReply, setCalibrationReply] = useState<CalibrationReply | null>(null);
+  // The calibration the robot export converts hood angle and wheel speed with (null: not calibrated).
+  const [exportMechanism, setExportMechanism] = usePersistedState<ExportMechanism | null>("export_mechanism", null);
   const [optimalResults, setOptimalResults] = useState<OptimalResults>({
     trajectories: [],
     bestTrajectory: null,
@@ -388,6 +391,7 @@ export default function App() {
                 isCalculating={isCalculating}
                 calcProgress={calcProgress}
                 eta={eta}
+                exportMechanism={exportMechanism}
               />
             )}
             {activeTab === "optimal" && (
@@ -408,6 +412,8 @@ export default function App() {
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}
+                exportMechanism={exportMechanism}
+                onUseInExport={setExportMechanism}
               />
             )}
             </div>

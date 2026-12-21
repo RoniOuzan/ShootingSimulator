@@ -9,6 +9,7 @@ import CodeExporter, {
   type ModelState,
   type SweepGrid,
 } from "./CodeExporter";
+import type { ExportMechanism } from "./mechanismExport";
 import SurfaceSweepCharts from "./SurfaceSweepCharts";
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
@@ -56,6 +57,8 @@ interface Props {
   isCalculating: boolean;
   calcProgress: number;
   eta: number;
+  /** The calibration the export converts hood angle and wheel speed with (null: not calibrated). */
+  exportMechanism: ExportMechanism | null;
 }
 
 function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max"): ModelState {
@@ -254,6 +257,7 @@ export default function SurfaceSweepView({
   isCalculating,
   calcProgress,
   eta,
+  exportMechanism,
 }: Props) {
   const [minDist, setMinDist] = usePersistedState("surface_minDist", 1);
   const [maxDist, setMaxDist] = usePersistedState("surface_maxDist", 8);
@@ -547,6 +551,7 @@ export default function SurfaceSweepView({
               models={models}
               sharedConfig={sharedConfig}
               sweepGrid={sweepGrid}
+              mechanism={exportMechanism}
               datasetCounts={{
                 normal: exportDataset.normal.length,
                 min: exportDataset.min.length,
