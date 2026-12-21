@@ -2,7 +2,7 @@ import MultivariateLinearRegression from "ml-regression-multivariate-linear";
 import { useMemo, useState } from "react";
 import "./CodeExporter.css"; // IMPORTANT: Import the new CSS file
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
-import type { SharedConfig } from "../types";
+import { liftCoeffOf, type SharedConfig } from "../types";
 
 export interface DataPoint {
   distance: number;
@@ -686,6 +686,7 @@ function buildGeneratedCode(
 // - Mass (kg):              ${aero.mass}
 // - Radius (m):             ${aero.radius}
 // - Drag Coefficient:       ${aero.dragCoeff}
+// - ${aero.shape === "BALL" ? `Spin (rps per m/s):     ${aero.spinRPSPerMS}` : `Lift Coefficient:       ${liftCoeffOf(aero)}`}
 //
 // Hardware Limits:
 // - Flywheel Velocity:      ${hw.minVel} to ${hw.maxVel} m/s

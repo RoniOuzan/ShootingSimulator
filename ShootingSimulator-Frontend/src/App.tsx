@@ -8,6 +8,8 @@ import SharedConfigSidebar from "./components/SharedConfigSidebar";
 import { usePersistedState } from "./hooks/usePersistedState";
 import type { OptimalResults, SharedConfig, SimulationResults } from "./types";
 import OptimalShotView from "./optimal/OptimalShotView";
+import CalibrationView from "./calibration/CalibrationView";
+import type { CalibrationReply } from "./calibration/calibration";
 
 const DEFAULT_CONFIG: SharedConfig = {
   origin: {
@@ -53,13 +55,14 @@ const DEFAULT_CONFIG: SharedConfig = {
 
 const WS_URL = "ws://localhost:8080";
 
-type TabId = "simulator" | "optimal" | "sweep" | "surface";
+type TabId = "simulator" | "optimal" | "sweep" | "surface" | "calibration";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "simulator", label: "Live simulator" },
   { id: "optimal", label: "Optimal shot" },
   { id: "sweep", label: "Distance sweep" },
   { id: "surface", label: "Surface map" },
+  { id: "calibration", label: "Calibration" },
 ];
 
 export default function App() {
@@ -95,6 +98,7 @@ export default function App() {
   });
   const [sweepResults, setSweepResults] = useState<any[]>([]);
   const [surfaceResults, setSurfaceResults] = useState<any>({});
+  const [calibrationReply, setCalibrationReply] = useState<CalibrationReply | null>(null);
   const [optimalResults, setOptimalResults] = useState<OptimalResults>({
     trajectories: [],
     bestTrajectory: null,
@@ -164,6 +168,8 @@ export default function App() {
             setSurfaceResults(message.data || {});
           } else if (message.type === "optimalResults") {
             setOptimalResults(message.data || {});
+          } else if (message.type === "calibrationResults") {
+            setCalibrationReply(message.data || null);
           }
         } catch (e) {
           console.error("Failed to parse backend response", e);
@@ -389,6 +395,16 @@ export default function App() {
                 isConnected={isConnected}
                 results={optimalResults}
                 isCalculating={isCalculating}
+                sendMessage={sendMessage}
+                sharedConfig={sharedConfig}
+                updateConfig={updateConfig}
+              />
+            )}
+            {activeTab === "calibration" && (
+              <CalibrationView
+                isConnected={isConnected}
+                isCalculating={isCalculating}
+                reply={calibrationReply}
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}

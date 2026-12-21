@@ -1,0 +1,224 @@
+/* Calibration tab. Builds on the shared panel, table and sidebar styles in App.css. */
+
+.calibration-view .view-panel {
+  min-height: 0;
+}
+
+.calib-guide {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.calib-guide b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.calib-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.calib-toolbar-gap {
+  flex: 1;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-secondary.danger:hover:not(:disabled) {
+  color: var(--status-bad);
+}
+
+.calib-paste {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.calib-paste textarea {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  resize: vertical;
+}
+
+.calib-note {
+  margin: 0 0 10px;
+}
+
+.calib-empty {
+  min-height: 140px;
+  padding: 24px;
+  text-align: center;
+}
+
+.shot-table td {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.shot-table .num {
+  font-family: var(--font-mono);
+  color: var(--text-value);
+}
+
+.shot-table .off {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.shot-input {
+  width: 7ch;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-input:focus {
+  outline: none;
+  border-color: var(--border-focus);
+}
+
+.shot-input.invalid {
+  border-color: var(--status-bad);
+}
+
+.calib-problem {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--status-bad);
+  border-radius: var(--radius-lg);
+  color: var(--status-bad);
+  font-size: 0.82rem;
+}
+
+.calib-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px;
+}
+
+.calib-status {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.calib-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.calib-speed {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid;
+  background: var(--bg-raised);
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.view-panel.calib-chart {
+  min-height: 340px;
+}
+
+.calib-code {
+  margin: 0 0 8px;
+  padding: 12px;
+  overflow-x: auto;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--text-value);
+}
+
+.calib-select {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+}
+
+.calib-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 6px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.calib-line .shot-input {
+  width: 6ch;
+}
+
+.calib-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calib-choice label,
+.calib-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.calib-check + .calib-check {
+  margin-top: 8px;
+}
+
+.calib-choice input,
+.calib-check input {
+  accent-color: var(--accent-team);
+}
+
+.tab-config-card .hint {
+  margin: 8px 0 0;
+}
+
+.calib-choice .hint,
+.calib-check .hint {
+  margin: 0 0 0 auto;
+}

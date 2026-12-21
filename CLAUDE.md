@@ -48,6 +48,7 @@ cd ShootingSimulator-Backend
 - `ShootingModelTest`: runs the exported robot code in `robot/` with no simulator. Generated derivatives must match finite differences, and `getPreset` feedforward must match how its setpoints change over time.
 - `WillHitTargetTest`: over a grid of pitch/speed errors around each chooser's best shot, whenever the robot's `willHitTarget` says shoot, the simulated shot must hit even with the hardware off by its error margin. Its cases include an obstacle, a vertical target and zero-width tolerances, which broke earlier versions.
 - `SurfacePacketTest`: sends a surface request shaped exactly like the Surface tab's (the shooter height arrives as `origin.initialY`) and checks every grid point and cell centre against the simulator run directly.
+- `CalibratorTest`: makes up a shooter (wheel efficiency over hood angle, drag, lift), generates noisy shots from it, and checks the calibration finds those values again. Standing shots must leave lift undetermined; driving shots must pin it down, for a ball's spin and for another shape's lift coefficient.
 - `TestFixtures` holds the shared config, mirroring the frontend's `DEFAULT_CONFIG`.
 
 The frontend has no tests.
@@ -64,6 +65,7 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
   - `optimal` (OptimalPacket) → `optimalResults`
   - `sweep` (SweepPacket) → `sweepResults`
   - `surface` (SurfacePacket) → `surfaceResults`
+  - `calibrate` (CalibratePacket) → `calibrationResults` (`{result, error}`)
   - Long sweeps also stream `progress` (`{progress, eta}`).
 - To add a request type, write a `DataPacket` in `json/`, register it in `PacketHandler.packetTypes`, and handle its reply type in `App.tsx` `onmessage`. Any non-`progress` reply clears the "calculating" state.
 - Packet fields are public and filled by Gson by name, so the JSON keys the frontend sends (built from `SharedConfig` in `types.ts`) must match the Java field and record-component names exactly. Enum-like values (`resolutionMode`, `simulationType`, `axis`, `shape`) are sent as strings and parsed with `valueOf`.
@@ -71,7 +73,7 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
 
 ### Simulation core (`simulation/`)
 
-- `physics/TrajectorySolver` steps a single shot (exit velocity + pitch, plus the robot's `radialVelocity` added to vx) with `AerodynamicsModel` (drag and spin from `PhysicalValues`, shape from `ProjectileShape`). It records `Sample`s and marks a hit when the projectile enters the target box (`Resolution.targetTolerance`) within the allowed hit-angle range. It throws if the angle or velocity is outside the hardware limits.
+- `physics/TrajectorySolver` steps a single shot (exit velocity + pitch, plus the robot's `radialVelocity` added to vx) with `AerodynamicsModel` (drag and lift from `PhysicalValues`, shape from `ProjectileShape`). A BALL's lift comes from `spinRPSPerMS`; every other shape flies flat with a fixed lift coefficient, `liftCoeff` or else the shape's default (the frontend's `DEFAULT_LIFT_COEFF` must match those defaults). It records `Sample`s and marks a hit when the projectile enters the target box (`Resolution.targetTolerance`) within the allowed hit-angle range. It throws if the angle or velocity is outside the hardware limits.
 - `Chooser` (abstract) runs a golden-section search over pitch angle for each shot phase (`SHOT_PHASES`: high/lob vs. flat), minimizing `getCostAtAngle`. There are two implementations:
   - `TrajectoryCenterChooser` aims at the target center and computes robustness (velocity/angle error sensitivity) and cost sweeps.
   - `optimal/TrajectoryOptimalChooser` builds `TrajectoryCouple`s (the shots that just reach the near and far edges of the target) and optimizes over the velocity gap between them. For its tolerance search (`TrajectoryCouple.scoringVelocities`), an edge shot that would need a speed beyond the flywheel's limit is replaced by that limit, because every reachable speed in between still scores.
@@ -81,6 +83,7 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
 - Coordinates: 2D side view in meters. The target is around `target.center`; sweeps place the shooter at `x = -distance`.
 - **Radial velocity sign:** positive means the robot is moving *toward* the target. This holds in the simulator (added to +x) and in the exported robot code (`decomposeVelocity`). The rate of change of distance is therefore `-radialVelocity`, and the chain-rule feedforward in `ShootingModel` depends on that. Changing the convention on one side alone breaks the exported feedforward. `ShootingModelTest` catches that only when the backend `robot/` copies are kept in sync with the template.
 - `SurfacePacket` sweeps a (distance × radial velocity) grid with a parallel stream. Results are rounded to 3 decimals; points with no solution are `null`. It also solves the centre of every grid cell (`cellCenters` in the reply), which the fit never sees: the frontend measures the export's error there. This roughly doubles a surface sweep's time.
+- `calibration/Calibrator` fits real shots (distance, radial velocity, hood angle, wheel surface speed, where it landed). For a flight model it inverts each shot to the exit speed that lands it there, so the wheel efficiency `eta = exit / wheel` at that hood angle, and fits eta as a line over hood angle (weighted so it minimises landing misses). When asked it grid-searches drag and lift (spin for a BALL, `liftCoeff` otherwise, judged on the same lift-coefficient scale) for the flight whose line explains every shot best, and reports how tightly each is pinned down (`FITTED`/`LOOSE`/`UNDETERMINED`, keeping the current value when undetermined). Standing shots cannot separate lift from eta; driving shots can. `Mechanism` maps hood angle to pitch as a line.
 - `SimulatorPacket` and `OptimalPacket` thin out trajectory samples and robustness points (`decimate`, stride 10) before sending.
 
 ### Model export (frontend → robot code)
@@ -92,11 +95,12 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
 ### Frontend layout
 
 - `App.tsx` owns the socket, all result state, and `SharedConfig` (persisted to localStorage through `usePersistedState`). Changing `DEFAULT_CONFIG` has no effect for users who already have a saved config until they press reset in the sidebar.
-- `SharedConfigSidebar` edits the config shared by all four tabs. Each tab view builds its own request payload from it:
+- `SharedConfigSidebar` edits the config shared by all the tabs. Each tab view builds its own request payload from it:
   - `visualizer/` → `calculate`
   - `optimal/` → `optimal`
   - `sweep/` → `sweep`
   - `surface/` → `surface`
+  - `calibration/` → `calibrate` (shots, settings and example data live in its own localStorage keys; Apply writes drag and spin or lift coefficient into `SharedConfig.aerodynamics`, only if the shape has not changed since the fit)
 - Many payload and result types are `any`, so `npm run build` does not catch mismatches with the backend's JSON.
 
 ## Gotchas

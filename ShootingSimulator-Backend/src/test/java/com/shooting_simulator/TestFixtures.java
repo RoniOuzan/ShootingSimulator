@@ -51,7 +51,8 @@ public final class TestFixtures {
                 0.0,    // innerRadius
                 dragCoeff,
                 spinRPSPerMS,
-                shape
+                shape,
+                null    // liftCoeff: the shape's default
         );
     }
 

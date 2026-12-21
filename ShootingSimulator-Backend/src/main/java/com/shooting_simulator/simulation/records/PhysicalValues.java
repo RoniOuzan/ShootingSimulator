@@ -23,4 +23,9 @@ public class PhysicalValues {
     public double dragCoeff;
     public double spinRPSPerMS;
     public String shape;
+    /**
+     * Lift coefficient for shapes whose lift does not come from spin (everything but BALL). Null means the shape's
+     * default ({@code ProjectileShape}); older saved configs do not send it.
+     */
+    public Double liftCoeff;
 }

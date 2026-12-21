@@ -6,6 +6,7 @@ import type {
   ResolutionMode,
   ProjectileShape,
 } from "../types";
+import { liftCoeffOf, liftFromSpin } from "../types";
 import ControlSlider from "./ControlSlider";
 import "./SharedConfigSidebar.css";
 import ObstacleManagingModel from "./ObstacleManagingModel";
@@ -291,7 +292,8 @@ export default function SharedConfigSidebar({
                   role="radio"
                   aria-checked={aerodynamics.shape === s.value}
                   className="segment"
-                  onClick={() => updateConfig("aerodynamics", { shape: s.value })}
+                  // Each shape has its own default lift coefficient, so a value set for one does not carry over.
+                  onClick={() => updateConfig("aerodynamics", { shape: s.value, liftCoeff: undefined })}
                 >
                   {s.label}
                 </button>
@@ -343,15 +345,28 @@ export default function SharedConfigSidebar({
                 unit=" Cd"
                 onChange={(v) => updateConfig("aerodynamics", { dragCoeff: v })}
               />
-              <ControlSlider
-                label="Spin"
-                value={aerodynamics.spinRPSPerMS}
-                min={-10}
-                max={10}
-                step={0.1}
-                unit=" rps/ms"
-                onChange={(v) => updateConfig("aerodynamics", { spinRPSPerMS: v })}
-              />
+              {liftFromSpin(aerodynamics.shape) ? (
+                <ControlSlider
+                  label="Spin"
+                  value={aerodynamics.spinRPSPerMS}
+                  min={-10}
+                  max={10}
+                  step={0.1}
+                  unit=" rps/ms"
+                  onChange={(v) => updateConfig("aerodynamics", { spinRPSPerMS: v })}
+                />
+              ) : (
+                <ControlSlider
+                  label="Lift coeff."
+                  value={liftCoeffOf(aerodynamics)}
+                  min={0}
+                  max={0.6}
+                  step={0.01}
+                  precision={3}
+                  unit=" Cl"
+                  onChange={(v) => updateConfig("aerodynamics", { liftCoeff: v })}
+                />
+              )}
             </div>
           </Section>
 
