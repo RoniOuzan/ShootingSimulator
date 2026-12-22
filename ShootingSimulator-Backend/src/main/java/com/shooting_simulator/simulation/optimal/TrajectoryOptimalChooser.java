@@ -1,211 +1,292 @@
 package com.shooting_simulator.simulation.optimal;
 
-import com.shooting_simulator.simulation.*;
+import com.shooting_simulator.simulation.Chooser;
+import com.shooting_simulator.simulation.HitChance;
+import com.shooting_simulator.simulation.HitChance.SpeedRange;
+import com.shooting_simulator.simulation.Tolerance;
+import com.shooting_simulator.simulation.Trajectory;
 import com.shooting_simulator.simulation.obstacles.Obstacle;
 import com.shooting_simulator.simulation.physics.TrajectorySolver;
 import com.shooting_simulator.simulation.records.CostWeights;
 import com.shooting_simulator.simulation.records.PhysicalValues;
+import com.shooting_simulator.simulation.records.Sample;
 import com.shooting_simulator.simulation.records.ShooterState;
+import com.shooting_simulator.simulation.records.TargetAxis;
 import com.shooting_simulator.simulation.records.TargetConfig;
 import com.shooting_simulator.simulation.resolution.OptimalResolution;
-import com.shooting_simulator.util.math.geometry.Translation2d;
+import com.shooting_simulator.util.math.geometry.Rotation2d;
 import lombok.Getter;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
+import java.util.TreeMap;
 
-@Getter
+/**
+ * Chooses the shot with the most room for error anywhere in the target, not the one aimed at its centre.
+ * <p>
+ * Think of every pitch and speed that scores as an area. The best shot sits where the biggest ellipse fits inside
+ * it, an ellipse as wide in degrees as it is high in m/s times {@code pitchPerSpeed}. Only that balance matters, so
+ * the shooter's real errors don't have to be known. How big the biggest ellipse is hardly changes over many
+ * pitches, so picking it directly would jump around. Instead this takes the shot with the best {@link HitChance}
+ * for errors of that shape: the same shot when the errors are small, and smooth from one distance to the next.
+ * <p>
+ * At every pitch it takes the speed with the best chance, then picks the pitch with the lowest cost. The other
+ * weights (speed, flight time, entry angle) decide between shots with about as much room. The expected mechanism
+ * error only sets the tolerance and the chance to score that the shot is reported with.
+ */
 public class TrajectoryOptimalChooser extends Chooser {
 
-    private static final double ANGLE_DT_DIVIDER = 200;
+    private static final int SWEEP_DIVIDER = 200;
+    private static final double SEARCH_STEP = 1; // degrees
 
-    public static final double MISS_TARGET_COST = 100;
+    private static final double MISS_TARGET_COST = 100;
 
-    private static final boolean[] SHOT_PHASES = {true, false};
+    /** At a robustness weight of 1, each extra 1% chance to miss costs 0.5: as much as 1 s of flight at a weight of 0.5. */
+    private static final double SCALE_MISS_CHANCE = 50;
+    private static final double SCALE_VELOCITY = 0.1;
+    private static final double SCALE_TIME = 1.0;
+    private static final double SCALE_ANGLE = 0.01;
 
+    /** The speed error the balance is applied to, in m/s. Its size hardly changes the shot, only its shape does. */
+    private static final double ASSUMED_SPEED_ERROR = 0.1;
+
+    private static final double TILT_PROBE = 0.25;      // degrees to each side, to measure the tolerance's tilt
+    private static final double TOLERANCE_STEP = 0.1;   // degrees
+    private static final double MAX_TOLERANCE = 10;     // degrees
+
+    @Getter
     private final TrajectorySolver centerBuilder;
-    private final TrajectorySolver closeBuilder;
-    private final TrajectorySolver farBuilder;
 
-    private final List<TrajectoryCenterChooser.RobustnessPoint> robustnessSweep = new ArrayList<>();
-    private final List<Translation2d> costSweep = new ArrayList<>();
-    private final List<Translation2d> velocityGapSweep = new ArrayList<>();
-    private final List<Translation2d> gapDerivativeSweep = new ArrayList<>();
+    private final List<Boolean> phases;
+    private final HitChance flatChance;
+    private final HitChance lobChance;
+
+    private Trajectory bestTrajectory;
+    private boolean isSolved = false;
+
+    /** The best shot at one pitch, and how big an error it can take ({@link HitChance#errorRoom}, m/s). */
+    public record PitchScore(double angle, double speed, double room, double cost) {}
+
+    /** The biggest ellipse of errors that all score: half its height in m/s and half its width in degrees. */
+    public record ErrorRoom(double speed, double pitch) {}
 
     public TrajectoryOptimalChooser(ShooterState state, TargetConfig target, PhysicalValues physicalValues, CostWeights costWeights, List<Obstacle> obstacles, OptimalResolution resolution) {
         super(target, physicalValues, costWeights, obstacles, resolution);
 
         this.centerBuilder = new TrajectorySolver(state, target, physicalValues, obstacles, resolution);
-        this.closeBuilder = this.centerBuilder.moveTarget(-target.radius());
-        this.farBuilder = this.centerBuilder.moveTarget(target.radius());
+        double assumedPitchError = ASSUMED_SPEED_ERROR * physicalValues.pitchPerSpeedOrDefault();
+        this.flatChance = new HitChance(this.centerBuilder, true, assumedPitchError, ASSUMED_SPEED_ERROR);
+        this.lobChance = new HitChance(this.centerBuilder, false, assumedPitchError, ASSUMED_SPEED_ERROR);
+        // A vertical target is only ever passed once, so there both phases are the same shot
+        this.phases = target.axis() == TargetAxis.VERTICAL ? List.of(false) : List.of(true, false);
     }
 
     @Override
     public Trajectory getBestTrajectory() {
-        TrajectoryCouple trajectoryCouple = this.findBestTrajectory();
-        if (trajectoryCouple == null) {
-            return null;
+        if (!this.isSolved) {
+            this.bestTrajectory = findBestTrajectory();
+            this.isSolved = true;
         }
-        return trajectoryCouple.getOptimalTrajectory();
+        return this.bestTrajectory;
     }
 
-    public List<Translation2d> getCostSweep() {
-        this.costSweep.sort(Comparator.comparing(Translation2d::getX));
-        return this.costSweep;
+    /** The room for error of the best shot, or null if there is none. */
+    public ErrorRoom getErrorRoom() {
+        Trajectory best = getBestTrajectory();
+        if (best == null) return null;
+        double room = errorRoom(best);
+        return new ErrorRoom(room, room * this.physicalValues.pitchPerSpeedOrDefault());
     }
 
-    public List<Translation2d> getVelocityGapSweep() {
-        this.velocityGapSweep.sort(Comparator.comparing(Translation2d::getX));
-        return this.velocityGapSweep;
+    private double errorRoom(Trajectory shot) {
+        return chance(shot.isFlat()).errorRoom(shot.getInitialShootingVelocity().getAngle().getDegrees(),
+                shot.getInitialShootingVelocity().getNorm(), this.physicalValues.pitchPerSpeedOrDefault());
     }
 
-    public List<Translation2d> getGapDerivativeSweep() {
-        this.gapDerivativeSweep.sort(Comparator.comparing(Translation2d::getX));
-        return this.gapDerivativeSweep;
+    /** The chance to score with the assumed errors: what shots are compared by. */
+    private HitChance chance(boolean isFlat) {
+        return isFlat ? this.flatChance : this.lobChance;
     }
 
-    public TrajectoryCouple findBestTrajectory() {
-        TrajectoryCouple bestFlat = findBestTrajectoryForPhase(true);
-        TrajectoryCouple bestLob = findBestTrajectoryForPhase(false);
+    private Trajectory findBestTrajectory() {
+        Trajectory best = null;
+        double bestCost = MISS_TARGET_COST;
+        for (boolean isFlat : this.phases) {
+            double angle = findBestAngle(isFlat);
+            if (Double.isNaN(angle)) continue;
 
-        TrajectoryCouple trajectory;
-        if (bestFlat == null && bestLob == null)
-            return null;
-        else if (bestFlat == null)
-            trajectory = bestLob;
-        else if (bestLob == null)
-            trajectory = bestFlat;
-        else
-            trajectory = getCostAtAngle(bestFlat.getOptimalTrajectory().getInitialShootingVelocity().getAngle().getDegrees(), true) <
-                    getCostAtAngle(bestLob.getOptimalTrajectory().getInitialShootingVelocity().getAngle().getDegrees(), false)
-                    ? bestFlat : bestLob;
-
-        trajectory.calculateTolerance();
-        Trajectory optimal = trajectory.getOptimalTrajectory();
-        optimal.setTolerance(shrinkUntilEveryShotInsideHits(optimal, optimal.getTolerance(), this.centerBuilder));
-        return trajectory;
-    }
-
-    private TrajectoryCouple findBestTrajectoryForPhase(boolean isFlat) {
-        double minAngle = calculateMinAngle();
-        double maxAngle = calculateMaxAngle();
-
-        double[] hitWindow = findHitWindow(minAngle, maxAngle, isFlat);
-
-        if (hitWindow == null) {
-            return null;
-        }
-
-        double bestAngle = goldenSectionSearch(hitWindow[0], hitWindow[1], isFlat);
-
-        Trajectory farTrajectory = this.farBuilder.findTrajectoryForAngle(bestAngle, isFlat);
-        Trajectory closeTrajectory = this.closeBuilder.findTrajectoryForAngle(bestAngle, isFlat);
-        if (farTrajectory != null && farTrajectory.isHitTarget() && closeTrajectory != null && closeTrajectory.isHitTarget()) {
-            return new TrajectoryCouple(closeTrajectory, farTrajectory, this.centerBuilder, this.closeBuilder, this.farBuilder, this.physicalValues, (OptimalResolution) this.resolution);
-        }
-        return null;
-    }
-
-    private double[] findHitWindow(double minAngle, double maxAngle, boolean isFlat) {
-        double sweepStep = 1;
-        Double firstHit = null;
-        Double lastHit = null;
-
-        for (double angle = minAngle; angle <= maxAngle; angle += sweepStep) {
-            Trajectory t1 = this.closeBuilder.findTrajectoryForAngle(angle, isFlat);
-            Trajectory t2 = this.farBuilder.findTrajectoryForAngle(angle, isFlat);
-
-            if (t1 != null && t1.isHitTarget() && t2 != null && t2.isHitTarget()) {
-                if (firstHit == null) firstHit = angle;
-                lastHit = angle;
+            double cost = getCostAtAngle(angle, isFlat);
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = bestShotAt(angle, isFlat);
             }
         }
+        if (best == null) return null;
 
-        if (firstHit == null) return null;
+        best.setHitChance(new HitChance(this.centerBuilder, best.isFlat()).hitChance(best));
+        best.setTolerance(shrinkUntilEveryShotInsideHits(best, estimateTolerance(best), this.centerBuilder));
+        return best;
+    }
 
-        return new double[]{
-                Math.max(minAngle, firstHit - sweepStep),
-                Math.min(maxAngle, lastHit + sweepStep)
-        };
+    /** Tries the whole pivot range in steps, then refines around the best step. NaN if no pitch scores. */
+    private double findBestAngle(boolean isFlat) {
+        double min = this.physicalValues.minAngle;
+        double max = this.physicalValues.maxAngle;
+
+        double bestAngle = Double.NaN;
+        double bestCost = MISS_TARGET_COST;
+        int steps = (int) Math.ceil((max - min) / SEARCH_STEP);
+        for (int i = 0; i <= steps; i++) {
+            double angle = Math.min(max, min + i * SEARCH_STEP);
+            double cost = getCostAtAngle(angle, isFlat);
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestAngle = angle;
+            }
+        }
+        if (Double.isNaN(bestAngle)) return Double.NaN;
+
+        double refined = goldenSectionSearch(Math.max(min, bestAngle - SEARCH_STEP), Math.min(max, bestAngle + SEARCH_STEP), isFlat);
+        return getCostAtAngle(refined, isFlat) < bestCost ? refined : bestAngle;
+    }
+
+    /** The shot most likely to score at this pitch, or null if none does. */
+    private Trajectory bestShotAt(double angle, boolean isFlat) {
+        double speed = chance(isFlat).bestSpeed(angle);
+        if (Double.isNaN(speed)) return null;
+
+        Trajectory shot = this.centerBuilder.simulateTrajectory(speed, Rotation2d.fromDegrees(angle), true, isFlat);
+        return this.target.isScored(shot.getHitSample()) ? shot : null;
     }
 
     @Override
     protected double getCostAtAngle(double angle, boolean isFlat) {
-        Trajectory closeTrajectory = this.closeBuilder.findTrajectoryForAngle(angle, isFlat);
-        Trajectory farTrajectory = this.farBuilder.findTrajectoryForAngle(angle, isFlat);
-
-        if (closeTrajectory == null || !closeTrajectory.isHitTarget() || farTrajectory == null || !farTrajectory.isHitTarget()) {
-            return MISS_TARGET_COST;
-        }
-
-        // Pass the extra builders and physical limits so the couple can score itself
-        TrajectoryCouple couple = new TrajectoryCouple(
-                closeTrajectory,
-                farTrajectory,
-                this.centerBuilder,
-                this.closeBuilder,
-                this.farBuilder,
-                this.physicalValues,
-                (OptimalResolution) this.resolution
-        );
-
-        double cost = couple.getCost(this.costWeights);
-
-        this.costSweep.add(new Translation2d(angle, cost));
-        return cost;
+        Trajectory shot = bestShotAt(angle, isFlat);
+        return shot == null ? MISS_TARGET_COST
+                : getCost(shot, chance(isFlat).missChance(angle, shot.getInitialShootingVelocity().getNorm()));
     }
 
+    private double getCost(Trajectory shot, double missChance) {
+        Sample hit = shot.getHitSample();
+        double entryAngleError = Math.abs(hit.getVelocity().getAngle().getDegrees() - this.costWeights.targetImpactAngle());
+
+        return missChance * SCALE_MISS_CHANCE * this.costWeights.robustnessWeight()
+                + shot.getInitialShootingVelocity().getNorm() * SCALE_VELOCITY * this.costWeights.initialVelocityWeight()
+                + hit.getVelocity().getNorm() * SCALE_VELOCITY * this.costWeights.impactVelocityWeight()
+                + hit.getTime() * SCALE_TIME * this.costWeights.timeOfFlightWeight()
+                + entryAngleError * SCALE_ANGLE * this.costWeights.entryAngleWeight();
+    }
+
+    // =========================================================================
+    // SWEEP: what the Optimal shot tab draws
+    // =========================================================================
+
+    /** The best shot at every pitch that scores, with the slowest and fastest scoring shots around it. */
     public List<TrajectoryCouple> calculateTrajectories() {
-        double prevCost = Double.NaN;
-        double prevAngle = Double.NaN;
+        List<TrajectoryCouple> couples = new ArrayList<>();
+        forEverySweepShot((angle, shot) -> {
+            double speed = shot.getInitialShootingVelocity().getNorm();
+            for (SpeedRange range : chance(shot.isFlat()).reachableScoringSpeeds(angle)) {
+                if (speed < range.low() || speed > range.high()) continue;
+                couples.add(new TrajectoryCouple(
+                        this.centerBuilder.simulateTrajectory(range.low(), Rotation2d.fromDegrees(angle), true, shot.isFlat()),
+                        this.centerBuilder.simulateTrajectory(range.high(), Rotation2d.fromDegrees(angle), true, shot.isFlat()),
+                        shot));
+            }
+        });
+        return couples;
+    }
 
-        double angleDT = (this.physicalValues.maxAngle - this.physicalValues.minAngle) / ANGLE_DT_DIVIDER;
-        List<TrajectoryCouple> trajectories = new ArrayList<>();
-        for (double angle = this.physicalValues.minAngle; angle <= this.physicalValues.maxAngle; angle += angleDT) {
-            for (boolean isFlat : SHOT_PHASES) {
-                Trajectory closeTrajectory = this.closeBuilder.findTrajectoryForAngle(angle, isFlat);
-                Trajectory farTrajectory = this.farBuilder.findTrajectoryForAngle(angle, isFlat);
+    /** How the best shot at every pitch compares, by pitch. */
+    public List<PitchScore> calculatePitchScores() {
+        TreeMap<Double, PitchScore> scores = new TreeMap<>();
+        forEverySweepShot((angle, shot) -> {
+            double speed = shot.getInitialShootingVelocity().getNorm();
+            double missChance = chance(shot.isFlat()).missChance(angle, speed);
+            // A pitch can score both on the way up and on the way down: keep the better one
+            scores.merge(angle, new PitchScore(angle, speed, errorRoom(shot), getCost(shot, missChance)),
+                    (a, b) -> a.cost() <= b.cost() ? a : b);
+        });
+        return new ArrayList<>(scores.values());
+    }
 
-                if (closeTrajectory.isHitTarget() && farTrajectory.isHitTarget()) {
-                    TrajectoryCouple couple = new TrajectoryCouple(closeTrajectory, farTrajectory, this.centerBuilder, this.closeBuilder, this.farBuilder, this.physicalValues, (OptimalResolution) this.resolution);
-                    trajectories.add(couple);
+    private interface SweepShot {
+        void accept(double angle, Trajectory shot);
+    }
 
-                    double vReq = couple.getOptimalTrajectory().getInitialShootingVelocity().getNorm();
-                    double velErr = couple.getVelocityRobustnessCost();
-                    double angleErr = couple.getAngleRobustnessCost();
-                    double cost = couple.getCost(this.costWeights);
-
-                    Double costDerivative = null;
-                    if (!Double.isNaN(prevCost)) {
-                        costDerivative = (cost - prevCost) / (angle - prevAngle);
-                    }
-
-                    this.robustnessSweep.add(new TrajectoryCenterChooser.RobustnessPoint(
-                            angle,
-                            Math.round(vReq * 1000.0) / 1000.0,
-                            Math.round(velErr * 1000_000.0) / 1000_000.0,
-                            Math.round(angleErr * 1000_000.0) / 1000_000.0,
-                            Math.round(cost * 1000_000.0) / 1000_000.0,
-                            costDerivative == null ? null : Math.round(costDerivative * 1000_000.0) / 1000_000.0
-                    ));
-
-                    this.velocityGapSweep.add(new Translation2d(angle, couple.getVelocityGap()));
-                    this.gapDerivativeSweep.add(new Translation2d(angle, couple.getGapDerivative()));
-
-                    prevCost = cost;
-                    prevAngle = angle;
-                }
+    private void forEverySweepShot(SweepShot action) {
+        double min = this.physicalValues.minAngle;
+        double max = this.physicalValues.maxAngle;
+        for (boolean isFlat : this.phases) {
+            for (int i = 0; i <= SWEEP_DIVIDER; i++) {
+                double angle = min + (max - min) * i / SWEEP_DIVIDER;
+                Trajectory shot = bestShotAt(angle, isFlat);
+                if (shot != null) action.accept(angle, shot);
             }
         }
-        return trajectories;
     }
 
-    private double calculateMinAngle() {
-        return this.physicalValues.minAngle;
+    // =========================================================================
+    // TOLERANCE: a first estimate of the scoring area around the best shot
+    // =========================================================================
+
+    /**
+     * An ellipse around the best shot, tilted along the middle of the scoring speeds. It is as tall as the scoring
+     * speeds at the best pitch, and as wide as its tilted axis stays among them. The edges of the ellipse can still
+     * stick out; {@link #shrinkUntilEveryShotInsideHits} takes care of that.
+     */
+    private Tolerance estimateTolerance(Trajectory best) {
+        double pitch = best.getInitialShootingVelocity().getAngle().getDegrees();
+        double speed = best.getInitialShootingVelocity().getNorm();
+        HitChance chance = chance(best.isFlat());
+
+        SpeedRange range = rangeAround(chance.scoringSpeeds(pitch), speed);
+        if (range == null) return new Tolerance(0, 0, 0, 0);
+
+        double slope = scoringSlope(chance, pitch, range);
+        double tilt = Math.atan(slope);
+
+        return new Tolerance(
+                Math.max(0, (range.high() - speed) * Math.cos(tilt) - this.physicalValues.velocityError),
+                Math.max(0, (speed - range.low()) * Math.cos(tilt) - this.physicalValues.velocityError),
+                Math.max(0, pitchRoom(chance, pitch, speed, slope, 1) - this.physicalValues.angleError),
+                Math.max(0, pitchRoom(chance, pitch, speed, slope, -1) - this.physicalValues.angleError),
+                Math.toDegrees(tilt));
     }
 
-    private double calculateMaxAngle() {
-        return this.physicalValues.maxAngle;
+    /** How much the middle of the scoring speeds rises per degree of pitch. */
+    private static double scoringSlope(HitChance chance, double pitch, SpeedRange range) {
+        double middle = (range.low() + range.high()) / 2;
+        SpeedRange above = rangeAround(chance.scoringSpeeds(pitch + TILT_PROBE), middle);
+        SpeedRange below = rangeAround(chance.scoringSpeeds(pitch - TILT_PROBE), middle);
+
+        double rise = 0, run = 0;
+        if (above != null) {
+            rise += (above.low() + above.high()) / 2 - middle;
+            run += TILT_PROBE;
+        }
+        if (below != null) {
+            rise += middle - (below.low() + below.high()) / 2;
+            run += TILT_PROBE;
+        }
+        return run == 0 ? 0 : rise / run;
+    }
+
+    /** How far the pitch can move along the slope, up (1) or down (-1), before the shot stops scoring. */
+    private static double pitchRoom(HitChance chance, double pitch, double speed, double slope, int direction) {
+        double room = 0;
+        while (room < MAX_TOLERANCE) {
+            double next = direction * (room + TOLERANCE_STEP);
+            if (rangeAround(chance.scoringSpeeds(pitch + next), speed + next * slope) == null) break;
+            room += TOLERANCE_STEP;
+        }
+        return room;
+    }
+
+    private static SpeedRange rangeAround(List<SpeedRange> ranges, double speed) {
+        for (SpeedRange range : ranges) {
+            if (speed >= range.low() && speed <= range.high()) return range;
+        }
+        return null;
     }
 }

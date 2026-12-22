@@ -35,6 +35,12 @@ function LockToggle({ name, axis, locked, onToggle }: { name: string; axis: stri
   );
 }
 
+/** Never rounds up to a sure 100%. */
+function formatChance(chance: number) {
+  const percent = chance * 100;
+  return percent > 99.99 ? ">99.99" : percent.toFixed(2);
+}
+
 export default function TrajectorySidebar({
   bestTrajectory, status = "ready", amountOfTrajectories, candidateNoun = "candidate paths", initialX, setInitialX, isLockedY, setIsLockedY,
   isLockedOriginX, setIsLockedOriginX, isLockedOriginY, setIsLockedOriginY
@@ -63,6 +69,15 @@ export default function TrajectorySidebar({
                   <small>m/s</small>
                 </span>
               </div>
+              {bestTrajectory.hitChance != null && (
+                <div className="stat" title="How often this shot goes in if pitch and velocity are each off by the expected mechanism error (one standard deviation)">
+                  <span className="stat-label">Chance to score</span>
+                  <span className="stat-value">
+                    {formatChance(bestTrajectory.hitChance)}
+                    <small>%</small>
+                  </span>
+                </div>
+              )}
             </div>
             <div className="readout-foot">
               Chosen from {amountOfTrajectories} {candidateNoun}

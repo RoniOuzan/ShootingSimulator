@@ -46,11 +46,12 @@ class WillHitTargetTest {
     @CsvSource({
             "CENTER, plain, 2, 0", "CENTER, plain, 4, 0", "CENTER, plain, 6, 0", "CENTER, plain, 4, 1.5", "CENTER, plain, 4, -1.5",
             "OPTIMAL, plain, 2, 0", "OPTIMAL, plain, 4, 0", "OPTIMAL, plain, 6, 0", "OPTIMAL, plain, 4, 1.5", "OPTIMAL, plain, 4, -1.5",
-            "OPTIMAL, plain, 1.5, 0",   // pitch-down side of the estimate is zero
-            "OPTIMAL, plain, 2.5, 1.5", // same, and the best shot itself misses with hardware error
-            "CENTER, lip, 1.5, 1.5",    // the obstacle clips shots inside the ellipse
+            "OPTIMAL, plain, 1.5, 0", "OPTIMAL, plain, 2.5, 1.5",
+            "OPTIMAL, plain, 6, -3",    // close to the flywheel's limit
+            "CENTER, lip, 1.5, 1.5",    // the best shot itself misses with hardware error, so the tolerance is zero
             "CENTER, lip, 1.5, 0",
-            "OPTIMAL, lip, 3.5, -3",
+            "CENTER, lip, 2.5, 1.5",    // the obstacle clips shots inside the ellipse
+            "OPTIMAL, lip, 1.5, 0", "OPTIMAL, lip, 3.5, -3",
             "CENTER, vertical, 6.5, 3",
             "OPTIMAL, vertical, 3.5, 3",
     })

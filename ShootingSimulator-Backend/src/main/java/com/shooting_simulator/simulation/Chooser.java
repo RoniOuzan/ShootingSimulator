@@ -4,7 +4,6 @@ import com.shooting_simulator.simulation.obstacles.Obstacle;
 import com.shooting_simulator.simulation.physics.TrajectorySolver;
 import com.shooting_simulator.simulation.records.CostWeights;
 import com.shooting_simulator.simulation.records.PhysicalValues;
-import com.shooting_simulator.simulation.records.Sample;
 import com.shooting_simulator.simulation.records.TargetConfig;
 import com.shooting_simulator.simulation.resolution.Resolution;
 import com.shooting_simulator.util.math.geometry.Rotation2d;
@@ -149,20 +148,12 @@ public abstract class Chooser {
                         speed + dVelocity + velocityError,
                         Rotation2d.fromDegrees(pitch + dPitch + pitchError),
                         false, true, best.isFlat());
-                if (!isWithinTarget(shot.getHitSample())) {
+                if (!this.target.isScored(shot.getHitSample())) {
                     return false;
                 }
             }
         }
         return true;
-    }
-
-    /** Lands within the target's radius (not the search tolerance) at an allowed entry angle. */
-    private boolean isWithinTarget(Sample hit) {
-        if (hit == null) return false;
-        double miss = this.target.axis().getErrorAxis(hit.getPosition()) - this.target.axis().getErrorAxis(this.target.center());
-        double entry = hit.getVelocity().getAngle().getDegrees();
-        return Math.abs(miss) <= this.target.radius() && entry >= this.target.minHitAngle() && entry <= this.target.maxHitAngle();
     }
 
     public abstract Trajectory getBestTrajectory();

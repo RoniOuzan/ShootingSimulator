@@ -39,7 +39,7 @@ class ChooserTest {
 
         assertNotNull(t, "a reachable target must produce a best shot");
         if (type == SimulationType.CENTER) {
-            // CENTER aims at the middle; OPTIMAL deliberately lands between the near and far edges.
+            // CENTER aims at the middle; OPTIMAL lands wherever in the target its chance to score is best.
             assertTrue(t.isHitTarget(), "CENTER's best shot must hit the target center");
         }
 
@@ -126,11 +126,11 @@ class ChooserTest {
             "CENTER,  6,  0,    56.4820, 9.4047, 1.2981",
             "CENTER,  4,  1.5,  70.9800, 7.4425, 1.1116",
             "CENTER,  4,  -1.5, 52.3624, 8.8854, 1.1116",
-            "OPTIMAL, 2,  0,    66.9574, 6.5512, 0.8308",
-            "OPTIMAL, 4,  0,    50.1375, 7.9331, 0.8458",
-            "OPTIMAL, 6,  0,    50.0365, 9.2464, 1.1212",
-            "OPTIMAL, 4,  1.5,  55.6834, 7.1424, 0.7776",
-            "OPTIMAL, 4,  -1.5, 50.0386, 8.8230, 1.0417",
+            "OPTIMAL, 2,  0,    68.6042, 6.6276, 0.8774",
+            "OPTIMAL, 4,  0,    58.2869, 7.9433, 1.0403",
+            "OPTIMAL, 6,  0,    52.8327, 9.2757, 1.1948",
+            "OPTIMAL, 4,  1.5,  68.0906, 7.2499, 1.0322",
+            "OPTIMAL, 4,  -1.5, 50.5691, 8.8359, 1.0579",
     })
     void bestShotMatchesGoldenValues(SimulationType type, double distance, double radialVelocity,
                                      double pitch, double speed, double flightTime) {

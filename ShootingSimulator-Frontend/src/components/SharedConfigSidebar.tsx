@@ -6,7 +6,7 @@ import type {
   ResolutionMode,
   ProjectileShape,
 } from "../types";
-import { liftCoeffOf, liftFromSpin } from "../types";
+import { DEFAULT_PITCH_PER_SPEED, liftCoeffOf, liftFromSpin } from "../types";
 import ControlSlider from "./ControlSlider";
 import "./SharedConfigSidebar.css";
 import ObstacleManagingModel from "./ObstacleManagingModel";
@@ -436,7 +436,18 @@ export default function SharedConfigSidebar({
                 onChange={(v) => updateConfig("hardware", { velocityError: v })}
               />
             </div>
-            <div className="field-group-label">Robustness probe step</div>
+            <div className="field-group-label">Optimal's arc</div>
+            <ControlSlider
+              label="Flatness"
+              value={hardware.pitchPerSpeed ?? DEFAULT_PITCH_PER_SPEED}
+              min={2}
+              max={20}
+              step={0.5}
+              unit="° per m/s"
+              hint="Pitch error to expect for every 1 m/s of speed error. More shoots flatter."
+              onChange={(v) => updateConfig("hardware", { pitchPerSpeed: v })}
+            />
+            <div className="field-group-label">Centre's robustness probe step</div>
             <div className="card-row">
               <ControlSlider
                 label="Pitch"

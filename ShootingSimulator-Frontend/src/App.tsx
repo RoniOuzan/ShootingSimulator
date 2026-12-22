@@ -6,7 +6,7 @@ import TrajectoryVisualizer from "./visualizer/TrajectoryVisualizer";
 import SurfaceSweepView from "./surface/SurfaceSweepView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
 import { usePersistedState } from "./hooks/usePersistedState";
-import type { OptimalResults, SharedConfig, SimulationResults } from "./types";
+import { DEFAULT_PITCH_PER_SPEED, type OptimalResults, type SharedConfig, type SimulationResults } from "./types";
 import OptimalShotView from "./optimal/OptimalShotView";
 import CalibrationView from "./calibration/CalibrationView";
 import type { ExportMechanism } from "./surface/mechanismExport";
@@ -38,8 +38,9 @@ const DEFAULT_CONFIG: SharedConfig = {
     maxVel: 12,
     angleRobustness: 0.01,
     velocityRobustness: 0.002,
-    angleError: 0.2,
+    angleError: 0.35,
     velocityError: 0.1,
+    pitchPerSpeed: DEFAULT_PITCH_PER_SPEED,
   },
   cost: {
     preset: "BALANCED",
@@ -105,10 +106,8 @@ export default function App() {
   const [optimalResults, setOptimalResults] = useState<OptimalResults>({
     trajectories: [],
     bestTrajectory: null,
-    robustnessData: [],
-    costData: [],
-    velocityGapData: [],
-    gapDerivativeData: [],
+    errorRoom: null,
+    pitchScores: [],
   });
 
   // Calculation state
@@ -170,7 +169,12 @@ export default function App() {
           } else if (message.type === "surfaceResults") {
             setSurfaceResults(message.data || {});
           } else if (message.type === "optimalResults") {
-            setOptimalResults(message.data || {});
+            setOptimalResults({
+              trajectories: message.data.trajectories || [],
+              bestTrajectory: message.data.bestTrajectory || null,
+              errorRoom: message.data.errorRoom || null,
+              pitchScores: message.data.pitchScores || [],
+            });
           } else if (message.type === "calibrationResults") {
             setCalibrationReply(message.data || null);
           }
@@ -272,7 +276,7 @@ export default function App() {
     return () => ro.disconnect();
   }, [activeTab]);
 
-  // Number keys 1-4 switch tabs when focus is not in a text field
+  // Number keys switch tabs when focus is not in a text field
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;

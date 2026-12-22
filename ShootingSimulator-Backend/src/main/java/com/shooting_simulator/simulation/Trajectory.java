@@ -20,6 +20,10 @@ public class Trajectory {
     @Setter
     private Tolerance tolerance;
 
+    /** Chance to score with the expected mechanism error, 0 to 1 (null: not calculated). See {@link HitChance}. */
+    @Setter
+    private Double hitChance;
+
     public Trajectory(List<Sample> samples, Sample hitSample, boolean isHitTarget, Translation2d initialShootingVelocity, boolean isFlat) {
         this.samples = samples;
         this.initialShootingVelocity = initialShootingVelocity;

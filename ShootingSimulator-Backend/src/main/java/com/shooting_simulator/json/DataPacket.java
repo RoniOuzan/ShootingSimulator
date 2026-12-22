@@ -1,6 +1,7 @@
 package com.shooting_simulator.json;
 
 import com.shooting_simulator.SimulatorServer;
+import com.shooting_simulator.simulation.Trajectory;
 import org.java_websocket.WebSocket;
 
 import java.util.ArrayList;
@@ -8,6 +9,11 @@ import java.util.List;
 
 public interface DataPacket {
     void handle(WebSocket conn, SimulatorServer server);
+
+    /** The same trajectory with fewer samples: enough to draw it. */
+    default Trajectory thin(Trajectory t) {
+        return new Trajectory(decimate(t.getSamples(), 10), t.getHitSample(), t.isHitTarget(), t.getInitialShootingVelocity(), t.isFlat());
+    }
 
     default <T> List<T> decimate(List<T> list, int stride) {
         if (list == null || list.isEmpty()) return list;

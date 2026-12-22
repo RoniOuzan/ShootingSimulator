@@ -1,436 +1,267 @@
-import { useEffect, useRef } from "react";
-import { parseVelocityVector, type SharedConfig, type Trajectory, type Translation2d } from "../types";
-
-export interface CustomGraph {
-  name: string;
-  color: string;
-  unit: string;
-  data: Translation2d[];
-}
+import { useMemo } from "react";
+import Canvas from "../components/Canvas";
+import { EmptyChart } from "../components/ChartParts";
+import { CHART } from "../components/chartTheme";
+import { parseVelocityVector, type ErrorRoom, type SharedConfig, type Trajectory } from "../types";
+import "./ToleranceGraph.css";
 
 interface Props {
+  /** The slowest and the fastest shot that score at each pitch, and the shot picked between them. */
   closeTrajectories: Trajectory[];
   farTrajectories: Trajectory[];
   centerTrajectories?: Trajectory[];
   bestTrajectory: Trajectory | null;
+  /** The biggest ellipse of errors that all score. Without it only the robot's own window is drawn. */
+  errorRoom?: ErrorRoom | null;
   hardwareConfig: SharedConfig["hardware"];
-  customGraphs?: CustomGraph[];
 }
 
 interface BasinPoint {
   angle: number;
-  minVel?: number;
-  maxVel?: number;
-  centerVel: number;
+  slowest: number;
+  fastest: number;
+  picked?: number;
 }
 
-export default function ToleranceGraph({ closeTrajectories, farTrajectories, centerTrajectories, bestTrajectory, hardwareConfig, customGraphs = [] }: Props) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+const SPEED_WINDOW = CHART.orange;
+const PITCH_WINDOW = "#a974f0";
+const MARGIN = { top: 16, right: 20, bottom: 44, left: 56 };
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    // Handle high-DPI displays for ultra-sharp canvas rendering
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * window.devicePixelRatio;
-    canvas.height = rect.height * window.devicePixelRatio;
-    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
-
-    const width = rect.width;
-    const height = rect.height;
-
-    // --- Layout & Margins ---
-    const rightAxisWidth = 50; // How much horizontal space each new axis takes
-    const totalRightSpace = customGraphs.length > 0 ? (customGraphs.length * rightAxisWidth) + 10 : 30;
-
-    const margin = { top: 40, right: totalRightSpace, bottom: 50, left: 60 };
-    const innerWidth = width - margin.left - margin.right;
-    const innerHeight = height - margin.top - margin.bottom;
-
-    ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#121211";
-    ctx.fillRect(0, 0, width, height);
-
-    // --- Process Trajectory Collections ---
-    const dataMap: { [key: string]: BasinPoint } = {};
-
-    if (closeTrajectories) {
-      closeTrajectories.forEach((trajectory) => {
-        const { angle, velocity } = parseVelocityVector(trajectory.initialShootingVelocity);
-        const key = angle.toFixed(2);
-        if (!dataMap[key]) dataMap[key] = { angle, centerVel: 0 };
-        dataMap[key].minVel = velocity;
-      });
+function basinOf(close: Trajectory[], far: Trajectory[], center: Trajectory[]): BasinPoint[] {
+  const byPitch = new Map<string, Partial<BasinPoint> & { angle: number }>();
+  const add = (trajectories: Trajectory[], key: "slowest" | "fastest" | "picked") => {
+    for (const trajectory of trajectories) {
+      const { angle, velocity } = parseVelocityVector(trajectory.initialShootingVelocity);
+      const id = angle.toFixed(2);
+      const point = byPitch.get(id) ?? { angle };
+      point[key] = velocity;
+      byPitch.set(id, point);
     }
+  };
+  add(close, "slowest");
+  add(far, "fastest");
+  add(center, "picked");
+  return [...byPitch.values()]
+    .filter((p): p is BasinPoint => p.slowest != null && p.fastest != null)
+    .sort((a, b) => a.angle - b.angle);
+}
 
-    if (farTrajectories) {
-      farTrajectories.forEach((trajectory) => {
-        const { angle, velocity } = parseVelocityVector(trajectory.initialShootingVelocity);
-        const key = angle.toFixed(2);
-        if (!dataMap[key]) dataMap[key] = { angle, centerVel: 0 };
-        dataMap[key].maxVel = velocity;
-      });
-    }
+/** How far the pitch can move from the best shot, at its speed, before it leaves the basin. */
+function pitchWindow(basin: BasinPoint[], angle: number, speed: number) {
+  const inside = (p: BasinPoint) => speed >= p.slowest && speed <= p.fastest;
+  const nearest = basin.reduce((best, p, i) => (Math.abs(p.angle - angle) < Math.abs(basin[best].angle - angle) ? i : best), 0);
 
-    if (centerTrajectories) {
-      centerTrajectories.forEach((trajectory) => {
-        const { angle, velocity } = parseVelocityVector(trajectory.initialShootingVelocity);
-        const key = angle.toFixed(2);
-        if (!dataMap[key]) dataMap[key] = { angle, centerVel: velocity };
-        else dataMap[key].centerVel = velocity;
-      });
-    }
+  const edge = (step: 1 | -1) => {
+    let i = nearest;
+    if (!inside(basin[i])) return angle;
+    while (basin[i + step] && inside(basin[i + step])) i += step;
+    const last = basin[i];
+    const next = basin[i + step];
+    if (!next) return last.angle;
+    // Where the edge crosses the best speed, between the last pitch that scores and the first that doesn't
+    const key = speed < next.slowest ? "slowest" : "fastest";
+    const share = next[key] === last[key] ? 0 : (speed - last[key]) / (next[key] - last[key]);
+    return last.angle + Math.max(0, Math.min(1, share)) * (next.angle - last.angle);
+  };
+  return { low: Math.min(angle, edge(-1)), high: Math.max(angle, edge(1)), slowest: basin[nearest].slowest, fastest: basin[nearest].fastest };
+}
 
-    const basinPoints = Object.values(dataMap)
-      .filter((p) => p.minVel !== undefined || p.maxVel !== undefined || p.centerVel !== undefined)
-      .sort((a, b) => a.angle - b.angle);
+/** Round grid values that cover a range with about this many lines. */
+function ticks(min: number, max: number, count: number): number[] {
+  const rough = (max - min) / count;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough) ?? rough;
+  const values: number[] = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) values.push(+v.toFixed(6));
+  return values;
+}
 
-    if (basinPoints.length === 0) {
-      ctx.fillStyle = "#666";
-      ctx.font = "14px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("No overlapping hit windows found for this position.", width / 2, height / 2);
-      return;
-    }
+/** Every pitch and speed that scores, with the best shot in it and how far off it can be. */
+export default function ToleranceGraph({ closeTrajectories, farTrajectories, centerTrajectories, bestTrajectory, errorRoom, hardwareConfig }: Props) {
+  const basin = useMemo(
+    () => basinOf(closeTrajectories ?? [], farTrajectories ?? [], centerTrajectories ?? []),
+    [closeTrajectories, farTrajectories, centerTrajectories],
+  );
 
-    // --- Coordinate Bounds ---
-    const minVelocities = basinPoints.filter(p => p.minVel !== undefined).map(p => p.minVel!);
-    // const maxVelocities = basinPoints.filter(p => p.maxVel !== undefined).map(p => p.maxVel!);
+  if (basin.length === 0) {
+    return <EmptyChart title="Nothing scores from here">No pitch and speed inside the shooter limits reaches the target.</EmptyChart>;
+  }
 
-    // Prevent division by zero if there's only 1 point
-    let minAngleBounds = hardwareConfig.minAngle;
-    let maxAngleBounds = hardwareConfig.maxAngle;
+  const best = bestTrajectory && parseVelocityVector(bestTrajectory.initialShootingVelocity);
+  const window = best && pitchWindow(basin, best.angle, best.velocity);
+  const tolerance = bestTrajectory?.tolerance;
 
-    let minVelBounds = Math.min(hardwareConfig.maxVel / 2, ...minVelocities);
-    let maxVelBounds = hardwareConfig.maxVel;
-    if (minVelBounds === maxVelBounds) {
-      minVelBounds -= 1;
-      maxVelBounds += 1;
-    }
+  const draw = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+    const slowest = Math.min(...basin.map((p) => p.slowest));
+    const fastest = Math.max(...basin.map((p) => p.fastest));
+    const speedPad = Math.max(0.1, (fastest - slowest) * 0.06);
+    const speeds = [slowest - speedPad, fastest + speedPad];
+    const pitchPad = Math.max(1, (basin[basin.length - 1].angle - basin[0].angle) * 0.06);
+    const pitches = [basin[0].angle - pitchPad, basin[basin.length - 1].angle + pitchPad];
 
-    // Scaling functions
-    const toScreenX = (angle: number) =>
-      margin.left + ((angle - minAngleBounds) / (maxAngleBounds - minAngleBounds)) * innerWidth;
-    
-    const toScreenY = (vel: number) =>
-      margin.top + innerHeight - ((vel - minVelBounds) / (maxVelBounds - minVelBounds)) * innerHeight;
+    const plotWidth = width - MARGIN.left - MARGIN.right;
+    const plotHeight = height - MARGIN.top - MARGIN.bottom;
+    const bottom = MARGIN.top + plotHeight;
+    const x = (angle: number) => MARGIN.left + ((angle - pitches[0]) / (pitches[1] - pitches[0])) * plotWidth;
+    const y = (speed: number) => bottom - ((speed - speeds[0]) / (speeds[1] - speeds[0])) * plotHeight;
 
-    // --- Calculate Custom Graph Bounds ---
-    // Pre-calculate the independent min/max bounds for every custom graph
-    const customGraphBounds = customGraphs.map(graph => {
-      if (graph.data.length === 0) return { min: 0, max: 1 };
-      const values = graph.data.map(d => d.y);
-      let min = Math.min(...values);
-      let max = Math.max(...values);
-      
-      if (min === max) { min -= 1; max += 1; }
-      
-      // Add a 10% vertical padding so the custom graphs don't touch the absolute top/bottom
-      const padding = (max - min) * 0.1;
-      return { min: min - padding, max: max + padding };
-    });
+    const line = (points: [number, number][]) => {
+      ctx.beginPath();
+      points.forEach(([px, py]) => ctx.lineTo(px, py));
+    };
 
-    // --- Draw Grid & Axes ---
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
-    ctx.fillStyle = "#8e8e93";
-    ctx.font = "11px monospace";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    // Grid and axes
     ctx.lineWidth = 1;
-
-    // X-Axis (Angles)
-    const angleSteps = 5; // How many grid lines on X
-    for (let i = 0; i <= angleSteps; i++) {
-      const angleVal = minAngleBounds + (i / angleSteps) * (maxAngleBounds - minAngleBounds);
-      const x = toScreenX(angleVal);
-      ctx.beginPath(); ctx.moveTo(x, margin.top); ctx.lineTo(x, height - margin.bottom); ctx.stroke();
-      ctx.fillText(`${angleVal.toFixed(1)}°`, x, height - margin.bottom + 15);
-    }
-
-    // Y-Axis (Velocities)
-    ctx.textAlign = "right";
-    const velSteps = 5; // How many grid lines on Y
-    for (let i = 0; i <= velSteps; i++) {
-      const velVal = minVelBounds + (i / velSteps) * (maxVelBounds - minVelBounds);
-      const y = toScreenY(velVal);
-      ctx.beginPath(); ctx.moveTo(margin.left, y); ctx.lineTo(width - margin.right, y); ctx.stroke();
-      ctx.fillText(`${velVal.toFixed(1)}`, margin.left - 10, y);
-    }
-
-    // Axis Titles
-    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = CHART.grid;
+    ctx.fillStyle = CHART.tick.fill;
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
     ctx.textAlign = "center";
-    ctx.fillText("Launch Angle (°)", margin.left + innerWidth / 2, height - 15);
-    
+    for (const angle of ticks(pitches[0], pitches[1], 6)) {
+      line([[x(angle), MARGIN.top], [x(angle), bottom]]);
+      ctx.stroke();
+      ctx.fillText(`${angle}°`, x(angle), bottom + 14);
+    }
+    ctx.textAlign = "right";
+    for (const speed of ticks(speeds[0], speeds[1], 6)) {
+      line([[MARGIN.left, y(speed)], [width - MARGIN.right, y(speed)]]);
+      ctx.stroke();
+      ctx.fillText(`${speed}`, MARGIN.left - 8, y(speed));
+    }
+    ctx.textAlign = "center";
+    ctx.fillText("Pitch", MARGIN.left + plotWidth / 2, height - 10);
     ctx.save();
-    ctx.translate(20, margin.top + innerHeight / 2);
+    ctx.translate(14, MARGIN.top + plotHeight / 2);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillText("Velocity (m/s)", 0, 0);
+    ctx.fillText("Exit velocity (m/s)", 0, 0);
     ctx.restore();
 
-    customGraphs.forEach((graph, index) => {
-      const bounds = customGraphBounds[index];
-      const axisX = width - margin.right + 10 + (index * rightAxisWidth); // Offset each axis to the right
-
-      ctx.strokeStyle = graph.color;
-      ctx.fillStyle = graph.color;
-      ctx.textAlign = "left";
-      
-      // Draw vertical axis line
-      ctx.beginPath();
-      ctx.moveTo(axisX, margin.top);
-      ctx.lineTo(axisX, height - margin.bottom);
-      ctx.stroke();
-
-      // Draw ticks and labels
-      const velSteps = 5;
-      for (let i = 0; i <= velSteps; i++) {
-        const val = bounds.min + (i / velSteps) * (bounds.max - bounds.min);
-        // Custom scale for this specific axis:
-        const y = margin.top + innerHeight - ((val - bounds.min) / (bounds.max - bounds.min)) * innerHeight;
-        
-        ctx.beginPath();
-        ctx.moveTo(axisX, y);
-        ctx.lineTo(axisX + 5, y); // Small tick mark
-        ctx.stroke();
-        
-        // Format the number depending on how large it is
-        const labelText = Math.abs(val) > 100 ? Math.round(val).toString() : val.toFixed(2);
-        ctx.fillText(labelText, axisX + 8, y);
-      }
-
-      // Draw Axis Title (Rotated)
-      ctx.save();
-      ctx.translate(axisX + rightAxisWidth - 15, margin.top + innerHeight / 2);
-      ctx.rotate(-Math.PI / 2);
-      ctx.textAlign = "center";
-      ctx.fillText(graph.unit, 0, 0);
-      ctx.restore();
-    });
-
-    // --- 1. Draw Shaded Acceptable Launch Basin ---
-    ctx.beginPath();
-    basinPoints.forEach((p) => ctx.lineTo(toScreenX(p.angle), toScreenY(p.maxVel!)));
-    for (let i = basinPoints.length - 1; i >= 0; i--) {
-      ctx.lineTo(toScreenX(basinPoints[i].angle), toScreenY(basinPoints[i].minVel!));
-    }
+    // The basin, between the slowest and the fastest shot that score
+    const top = basin.map((p): [number, number] => [x(p.angle), y(p.fastest)]);
+    const low = basin.map((p): [number, number] => [x(p.angle), y(p.slowest)]);
+    line([...top, ...[...low].reverse()]);
     ctx.closePath();
-    ctx.fillStyle = "#44ef4420";
+    ctx.fillStyle = "rgba(95, 207, 138, 0.16)";
     ctx.fill();
-
-    // --- 2. Draw Max Speed Bound (Far Edge - Green) ---
-    ctx.beginPath();
-    ctx.strokeStyle = "#44ef44";
+    ctx.lineJoin = "round";
     ctx.lineWidth = 2.5;
-    basinPoints.forEach((p, i) => {
-      if (i === 0) ctx.moveTo(toScreenX(p.angle), toScreenY(p.maxVel!));
-      else ctx.lineTo(toScreenX(p.angle), toScreenY(p.maxVel!));
-    });
+    ctx.strokeStyle = CHART.green;
+    line(top);
     ctx.stroke();
-
-    // --- 3. Draw Min Speed Bound (Close Edge - Red) ---
-    ctx.beginPath();
-    ctx.strokeStyle = "#ef4444";
-    basinPoints.forEach((p, i) => {
-      if (i === 0) ctx.moveTo(toScreenX(p.angle), toScreenY(p.minVel!));
-      else ctx.lineTo(toScreenX(p.angle), toScreenY(p.minVel!));
-    });
+    ctx.strokeStyle = CHART.red;
+    line(low);
     ctx.stroke();
-
-    // Optimal
-    ctx.beginPath();
-    ctx.strokeStyle = "#6e6e6e";
     ctx.lineWidth = 1;
-    if (centerTrajectories) {
-      basinPoints.forEach((p, i) => {
-        if (!p.centerVel) return;
-        if (i === 0) ctx.moveTo(toScreenX(p.angle), toScreenY(p.centerVel!));
-        else ctx.lineTo(toScreenX(p.angle), toScreenY(p.centerVel!));
-      });
-    } else {
-      basinPoints.forEach((p, i) => {
-        console.log(p)
-        if (!p.minVel || !p.maxVel) return;
-        if (i === 0) ctx.moveTo(toScreenX(p.angle), toScreenY((p.minVel! + p.maxVel!) / 2));
-        else ctx.lineTo(toScreenX(p.angle), toScreenY((p.minVel! + p.maxVel!) / 2));
-      });
-    }
+    ctx.strokeStyle = CHART.axis;
+    line(basin.filter((p) => p.picked != null).map((p) => [x(p.angle), y(p.picked!)]));
     ctx.stroke();
 
-    // --- 4. Render Center Point and Tolerances ---
-    if (bestTrajectory) {
-      const opt = parseVelocityVector(bestTrajectory.initialShootingVelocity);
-      const optX = toScreenX(opt.angle);
-      const optY = toScreenY(opt.velocity);
+    if (!best || !window) return;
+    const bx = x(best.angle);
+    const by = y(best.velocity);
 
-      const exactMatch = basinPoints.reduce((prev, curr) =>
-        Math.abs(curr.angle - opt.angle) < Math.abs(prev.angle - opt.angle) ? curr : prev
-      );
-
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-
-      // Vertical Velocity Window (Orange)
-      ctx.strokeStyle = "#ff9800";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(optX, toScreenY(exactMatch.maxVel!));
-      ctx.lineTo(optX, toScreenY(exactMatch.minVel!));
+    // How far the speed and the pitch can be off, each on its own
+    const cap = 7;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = SPEED_WINDOW;
+    line([[bx, y(window.slowest)], [bx, y(window.fastest)]]);
+    ctx.stroke();
+    for (const end of [y(window.slowest), y(window.fastest)]) {
+      line([[bx - cap, end], [bx + cap, end]]);
       ctx.stroke();
-
-      // Horizontal Angle Window (Purple) - Accurately finding the basin width at this specific velocity
-      const validAnglesAtOptVel = basinPoints.filter(p => p.minVel! <= opt.velocity && p.maxVel! >= opt.velocity);
-      if (validAnglesAtOptVel.length > 0) {
-        const safeMinAngle = validAnglesAtOptVel[0].angle;
-        const safeMaxAngle = validAnglesAtOptVel[validAnglesAtOptVel.length - 1].angle;
-        
-        ctx.strokeStyle = "#9c27b0";
-        ctx.beginPath();
-        ctx.moveTo(toScreenX(safeMinAngle), optY);
-        ctx.lineTo(toScreenX(safeMaxAngle), optY);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      // --- 5. Project Estimated Mechanical Variance Ellipse (Yellow) ---
-      if (bestTrajectory && bestTrajectory.tolerance) {
-        const t = bestTrajectory.tolerance;
-        
-        // Convert derivative slope to radians
-        const rotRads = (t.ellipseAngle || 0) * (Math.PI / 180);
-
-        ctx.beginPath();
-
-        // Calculate 60 points around the perimeter to form a smooth path
-        const segments = 60;
-        for (let i = 0; i <= segments; i++) {
-          // t ranges from 0 to 2*PI
-          const theta = (i / segments) * Math.PI * 2;
-
-          // 1. Asymmetric Dimensions
-          // If sin(theta) is positive, we are drawing the top half. If negative, the bottom half.
-          const a = Math.cos(theta) >= 0 ? t.anglePositive : t.angleNegative;
-          const b = Math.sin(theta) >= 0 ? t.velocityPositive : t.velocityNegative;
-
-          // 2. Standard un-rotated ellipse math
-          const u = a * Math.cos(theta);
-          const v = b * Math.sin(theta);
-
-          // 3. Apply 2D Rotation Matrix (Math Space)
-          const rotatedAngle = (u * Math.cos(rotRads)) - (v * Math.sin(rotRads));
-          const rotatedVel = (u * Math.sin(rotRads)) + (v * Math.cos(rotRads));
-
-          // 4. Shift to the optimal target point
-          const finalMathAngle = opt.angle + rotatedAngle;
-          const finalMathVel = opt.velocity + rotatedVel;
-
-          // 5. Map Math Space to Canvas Pixel Space using your existing scale functions
-          const pixelX = toScreenX(finalMathAngle);
-          const pixelY = toScreenY(finalMathVel);
-
-          if (i === 0) {
-            ctx.moveTo(pixelX, pixelY);
-          } else {
-            ctx.lineTo(pixelX, pixelY);
-          }
-        }
-
-        ctx.closePath();
-        ctx.strokeStyle = "#ffeb3b";
-        ctx.fillStyle = "rgba(255, 235, 59, 0.2)";
-        ctx.lineWidth = 2;
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // --- 6. Draw Reticle Star ---
-      drawTargetStar(ctx, optX, optY, 5, 7, 3.5);
-
-      if (customGraphs.length > 0) {
-        customGraphs.forEach((graph, index) => {
-          if (graph.data.length === 0) return;
-
-          const bounds = customGraphBounds[index];
-          const sortedData = [...graph.data].sort((a, b) => a.x - b.x);
-
-          ctx.beginPath();
-          ctx.strokeStyle = graph.color;
-          ctx.lineWidth = 2.5;
-          ctx.setLineDash([8, 2]);
-
-          sortedData.forEach((point, pIndex) => {
-            const px = toScreenX(point.x);
-            // Translate the raw Y value to screen pixels using this specific graph's bounds
-            const py = margin.top + innerHeight - ((point.y - bounds.min) / (bounds.max - bounds.min)) * innerHeight;
-            
-            if (pIndex === 0) {
-              ctx.moveTo(px, py);
-            } else {
-              ctx.lineTo(px, py);
-            }
-          });
-          ctx.stroke();
-          ctx.setLineDash([]); // Reset line dash for anything drawn after this
-
-          // Label the line
-          const lastPoint = sortedData[sortedData.length - 1];
-          const labelX = toScreenX(lastPoint.x) - 40;
-          const labelY = margin.top + innerHeight - ((lastPoint.y - bounds.min) / (bounds.max - bounds.min)) * innerHeight - 10 + (index * 18);
-          
-          ctx.fillStyle = graph.color;
-          ctx.textAlign = "right";
-          ctx.font = "bold 12px sans-serif";
-          ctx.fillText(graph.name, labelX, labelY);
-        });
-      }
-
-      // --- 7. Draw Data Legend ---
-      ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
-      ctx.fillRect(margin.left + 10, margin.top + 10, 160, 45);
-      ctx.strokeStyle = "#444";
-      ctx.strokeRect(margin.left + 10, margin.top + 10, 160, 45);
-      
-      ctx.fillStyle = "#fff";
-      ctx.textAlign = "left";
-      ctx.font = "12px sans-serif";
-      ctx.fillText(`Opt Angle: ${opt.angle.toFixed(2)}°`, margin.left + 20, margin.top + 26);
-      ctx.fillText(`Opt Vel: ${opt.velocity.toFixed(2)} m/s`, margin.left + 20, margin.top + 42);
     }
-
-  }, [closeTrajectories, farTrajectories, bestTrajectory, hardwareConfig]);
-
-  const drawTargetStar = (ctx: CanvasRenderingContext2D, cx: number, cy: number, spikes: number, outerR: number, innerR: number) => {
-    let rot = (Math.PI / 2) * 3;
-    let x = cx;
-    let y = cy;
-    const step = Math.PI / spikes;
-
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - outerR);
-    for (let i = 0; i < spikes; i++) {
-      x = cx + Math.cos(rot) * outerR;
-      y = cy + Math.sin(rot) * outerR;
-      ctx.lineTo(x, y);
-      rot += step;
-      x = cx + Math.cos(rot) * innerR;
-      y = cy + Math.sin(rot) * innerR;
-      ctx.lineTo(x, y);
-      rot += step;
-    }
-    ctx.closePath();
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#121211";
-    ctx.lineWidth = 1;
-    ctx.fill();
+    ctx.strokeStyle = PITCH_WINDOW;
+    line([[x(window.low), by], [x(window.high), by]]);
     ctx.stroke();
+    for (const end of [x(window.low), x(window.high)]) {
+      line([[end, by - cap], [end, by + cap]]);
+      ctx.stroke();
+    }
+
+    // The biggest ellipse of errors that all score
+    if (errorRoom) {
+      ctx.beginPath();
+      ctx.ellipse(bx, by, x(best.angle + errorRoom.pitch) - bx, by - y(best.velocity + errorRoom.speed), 0, 0, 2 * Math.PI);
+      ctx.strokeStyle = CHART.accent;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+
+    // When the robot shoots. Its axes are (velocity, pitch), turned by the ellipse's angle, exactly as the robot reads it
+    if (tolerance) {
+      const tilt = (tolerance.ellipseAngle * Math.PI) / 180;
+      const points: [number, number][] = [];
+      for (let i = 0; i < 72; i++) {
+        const t = (i / 72) * 2 * Math.PI;
+        const u = (Math.cos(t) >= 0 ? tolerance.velocityPositive : tolerance.velocityNegative) * Math.cos(t);
+        const v = (Math.sin(t) >= 0 ? tolerance.anglePositive : tolerance.angleNegative) * Math.sin(t);
+        points.push([
+          x(best.angle - u * Math.sin(tilt) + v * Math.cos(tilt)),
+          y(best.velocity + u * Math.cos(tilt) + v * Math.sin(tilt)),
+        ]);
+      }
+      line(points);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(238, 237, 232, 0.12)";
+      ctx.fill();
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = CHART.neutral;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    drawStar(ctx, bx, by);
   };
 
+  const signed = (low: number, high: number, digits: number) => `−${low.toFixed(digits)} / +${high.toFixed(digits)}`;
+
   return (
-    <div style={{ width: "100%", height: "100%", position: "relative", minHeight: "340px" }}>
-      <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block" }} />
+    <div className="tolerance-graph">
+      <Canvas className="tolerance-canvas" draw={draw} label="Pitch and exit velocity combinations that score, with the best shot" />
+      {best && window && (
+        <dl className="tolerance-readout">
+          <div>
+            <dt>Best shot</dt>
+            <dd>{best.angle.toFixed(1)}° at {best.velocity.toFixed(2)} m/s</dd>
+          </div>
+          <div style={{ color: SPEED_WINDOW }}>
+            <dt>Speed alone can be off</dt>
+            <dd>{signed(best.velocity - window.slowest, window.fastest - best.velocity, 2)} m/s</dd>
+          </div>
+          <div style={{ color: PITCH_WINDOW }}>
+            <dt>Pitch alone can be off</dt>
+            <dd>{signed(best.angle - window.low, window.high - best.angle, 1)}°</dd>
+          </div>
+          {errorRoom && (
+            <div style={{ color: CHART.accent }}>
+              <dt>Both at once</dt>
+              <dd>±{errorRoom.speed.toFixed(2)} m/s and ±{errorRoom.pitch.toFixed(1)}°</dd>
+            </div>
+          )}
+          <div style={{ color: CHART.neutral }}>
+            <dt>Dashed area</dt>
+            <dd className="plain">
+              Where the robot is allowed to shoot, with {hardwareConfig.velocityError} m/s and {hardwareConfig.angleError}° kept back for mechanism error
+            </dd>
+          </div>
+        </dl>
+      )}
     </div>
   );
+}
+
+function drawStar(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const radius = i % 2 === 0 ? 11 : 5;
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    ctx.lineTo(cx + radius * Math.cos(angle), cy + radius * Math.sin(angle));
+  }
+  ctx.closePath();
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#121211";
+  ctx.lineWidth = 1.5;
+  ctx.fill();
+  ctx.stroke();
 }

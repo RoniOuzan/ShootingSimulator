@@ -92,7 +92,7 @@ public class Calibrator {
         boolean spin = this.shape.liftFromSpin();
         return new PhysicalValues(-90, 90, 0.3, MAX_EXIT_SPEED, p.velocityRobustness, p.angleRobustness,
                 p.angleError, p.velocityError, p.mass, p.radius, p.innerRadius, drag,
-                spin ? lift : p.spinRPSPerMS, p.shape, spin ? p.liftCoeff : Double.valueOf(lift));
+                spin ? lift : p.spinRPSPerMS, p.shape, spin ? p.liftCoeff : Double.valueOf(lift), p.pitchPerSpeed);
     }
 
     /** The lift the projectile has now: its spin for a ball, its lift coefficient otherwise. */

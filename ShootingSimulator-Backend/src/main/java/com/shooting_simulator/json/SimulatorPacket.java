@@ -47,10 +47,15 @@ public class SimulatorPacket implements DataPacket {
         List<Trajectory> downsampledTrajectories = new ArrayList<>();
 
         for (Trajectory t : rawTrajectories) {
-            downsampledTrajectories.add(new Trajectory(decimate(t.getSamples(), 10), t.getHitSample(), t.isHitTarget(), t.getInitialShootingVelocity(), t.isFlat()));
+            downsampledTrajectories.add(thin(t));
         }
 
-        ResultsPayload payload = new ResultsPayload(downsampledTrajectories, chooser.getCloseTrajectories(), chooser.getFarTrajectories(), chooser.findBestTrajectory(), downsampledRobustness, chooser.getCostSweep());
+        Trajectory best = chooser.findBestTrajectory();
+        if (best != null) {
+            best.setHitChance(new HitChance(chooser.getBuilder(), best.isFlat()).hitChance(best));
+        }
+
+        ResultsPayload payload = new ResultsPayload(downsampledTrajectories, chooser.getCloseTrajectories(), chooser.getFarTrajectories(), best, downsampledRobustness, chooser.getCostSweep());
 
         // Send the results back to the React client that requested it!
         server.sendPacket(conn, "results", payload);

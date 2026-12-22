@@ -28,4 +28,16 @@ public class PhysicalValues {
      * default ({@code ProjectileShape}); older saved configs do not send it.
      */
     public Double liftCoeff;
+
+    /**
+     * How many degrees of pitch error OPTIMAL takes to be as likely as 1 m/s of speed error. More makes it shoot
+     * flatter. Null means {@link #DEFAULT_PITCH_PER_SPEED}; older saved configs do not send it.
+     */
+    public Double pitchPerSpeed;
+
+    public static final double DEFAULT_PITCH_PER_SPEED = 10;
+
+    public double pitchPerSpeedOrDefault() {
+        return this.pitchPerSpeed == null ? DEFAULT_PITCH_PER_SPEED : this.pitchPerSpeed;
+    }
 }
