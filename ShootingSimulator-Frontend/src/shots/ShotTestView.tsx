@@ -1,0 +1,194 @@
+import { useEffect, useMemo, useState } from "react";
+import ControlSlider from "../components/ControlSlider";
+import { Play, Reset } from "../components/Icons";
+import { usePersistedState } from "../hooks/usePersistedState";
+import type { SharedConfig } from "../types";
+import ShotPanel from "./ShotPanel";
+import {
+  animationLength,
+  boundsOf,
+  landingScaleOf,
+  verdictOf,
+  type ShotSettings,
+  type ShotTestResults,
+} from "./shotTest";
+import "./ShotTest.css";
+
+interface Props {
+  isConnected: boolean;
+  isCalculating: boolean;
+  results: ShotTestResults | null;
+  sendMessage: (payload: unknown, showTime?: boolean) => void;
+  sharedConfig: SharedConfig;
+}
+
+const SHOT_COUNTS = [100, 1000, 5000];
+
+export default function ShotTestView({ isConnected, isCalculating, results, sendMessage, sharedConfig }: Props) {
+  const [initialX, setInitialX] = usePersistedState("traj_initialX", -4.0);
+  const [shotCount, setShotCount] = usePersistedState("shots_count", 1000);
+
+  // Coming back to the tab shows the result right away; only shots fired while you watch are animated
+  const [openedAt] = useState(() => performance.now());
+
+  const settings = JSON.stringify({ ...sharedConfig, initialX } satisfies ShotSettings);
+  const isStale = results != null && results.settings !== settings;
+
+  const fire = () => {
+    if (!isConnected || isCalculating) return;
+    sendMessage(
+      {
+        type: "shotTest",
+        data: {
+          ...sharedConfig,
+          initialX,
+          physicalValues: { ...sharedConfig.hardware, ...sharedConfig.aerodynamics },
+          shotCount,
+          seed: Math.floor(Math.random() * 1e9),
+          settings,
+        },
+      },
+      true,
+    );
+  };
+
+  const { angleError, velocityError } = sharedConfig.hardware;
+
+  return (
+    <div className="sweep-view">
+      <div className="charts-area">
+        <div className="charts-header">
+          <div className="view-heading">
+            <h2 className="view-title">Shot test</h2>
+            <span className="view-meta">Fires each mode's best shot again and again, every time a little off, like a real shooter.</span>
+          </div>
+          <button className="calculate-btn" onClick={fire} disabled={!isConnected || isCalculating} title={isConnected ? undefined : "Waiting for the solver"}>
+            <span className="icon"><Play size={14} /></span>
+            {isCalculating ? "Firing…" : `Fire ${shotCount.toLocaleString("en-US")} shots`}
+          </button>
+        </div>
+
+        {results ? (
+          <Playback results={results} isStale={isStale} autoplay={results.receivedAt > openedAt} />
+        ) : (
+          <div className="empty-state boxed">
+            <strong>No shots fired yet</strong>
+            Press Fire to see how often Centre and Optimal miss from {+Math.abs(initialX - sharedConfig.target.center.x).toFixed(2)} m.
+          </div>
+        )}
+      </div>
+
+      <aside className="tab-sidebar" aria-label="Shot test settings">
+        <h2 className="sidebar-title">Shot test settings</h2>
+
+        <div className="tab-config-card">
+          <h3>Shots for each mode</h3>
+          <div className="segmented" role="radiogroup" aria-label="Shots for each mode">
+            {SHOT_COUNTS.map((count) => (
+              <button key={count} role="radio" aria-checked={shotCount === count} className="segment" onClick={() => setShotCount(count)}>
+                {count.toLocaleString("en-US")}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="tab-config-card">
+          <h3>Shooter distance</h3>
+          <ControlSlider label="Shooter X" value={initialX} min={-20} max={0} step={0.1} unit="m" onChange={setInitialX} />
+        </div>
+
+        <div className="sweep-info">
+          <p>
+            Typical error <span className="big">{angleError}°</span> and <span className="big">{velocityError} m/s</span>
+          </p>
+          <p className="hint">
+            Both modes get the same random errors. Change their size under "Expected mechanism error" in the left sidebar.
+          </p>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function Playback({ results, isStale, autoplay }: { results: ShotTestResults; isStale: boolean; autoplay: boolean }) {
+  const settings = useMemo(() => JSON.parse(results.settings) as ShotSettings, [results]);
+  const length = useMemo(() => animationLength(results), [results]);
+  const bounds = useMemo(() => boundsOf(results, settings), [results, settings]);
+  const landingScale = useMemo(() => landingScaleOf(results, settings.target.radius), [results, settings]);
+
+  const [now, setNow] = useState(() => performance.now());
+  const [replayedAt, setReplayedAt] = useState(0);
+  // The start time of the run that was skipped
+  const [skipped, setSkipped] = useState<number | null>(null);
+  const [reducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  const startedAt = Math.max(results.receivedAt, replayedAt);
+  const isSkipped = skipped === startedAt || ((reducedMotion || !autoplay) && replayedAt < results.receivedAt);
+  const time = isSkipped ? length : Math.max(0, Math.min(length, (now - startedAt) / 1000));
+  const isPlaying = time < length;
+
+  useEffect(() => {
+    if (isSkipped) return;
+    let frame = 0;
+    const tick = () => {
+      const current = performance.now();
+      setNow(current);
+      if (current - startedAt < length * 1000) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [startedAt, length, isSkipped]);
+
+  const center = results.modes.find((mode) => mode.type === "CENTER");
+  const optimal = results.modes.find((mode) => mode.type === "OPTIMAL");
+  const verdict = center?.shots.length && optimal?.shots.length ? verdictOf(center, optimal) : null;
+  const distance = +Math.abs(settings.initialX - settings.target.center.x).toFixed(2);
+
+  return (
+    <>
+      <div className="shot-bar">
+        <p className="shot-verdict" role="status">
+          {isPlaying ? (
+            `Firing ${results.shotCount.toLocaleString("en-US")} shots from ${distance} m…`
+          ) : !verdict ? (
+            `Not both modes have a shot from ${distance} m.`
+          ) : verdict.better ? (
+            <>
+              From {distance} m, <b>{verdict.better === "OPTIMAL" ? "Optimal" : "Centre"} missed {verdict.fewerMisses.toLocaleString("en-US")} fewer</b> of{" "}
+              {results.shotCount.toLocaleString("en-US")} shots.
+            </>
+          ) : (
+            <>
+              From {distance} m, <b>too close to call</b>:{" "}
+              {verdict.fewerMisses === 0 ? "both missed the same number." : `a gap of ${verdict.fewerMisses} could be luck.`}
+            </>
+          )}
+        </p>
+        {isStale && <span className="shot-stale">Settings changed since. Fire again to update.</span>}
+        {isPlaying ? (
+          <button className="btn-secondary" onClick={() => setSkipped(startedAt)}>Skip to the result</button>
+        ) : (
+          <button className="btn-secondary" onClick={() => setReplayedAt(performance.now())}>
+            <Reset size={14} />
+            Replay
+          </button>
+        )}
+      </div>
+
+      <div className="shot-panels">
+        {results.modes.map((mode) => (
+          <ShotPanel
+            key={mode.type}
+            mode={mode}
+            settings={settings}
+            shotCount={results.shotCount}
+            pathPeriod={results.pathPeriod}
+            bounds={bounds}
+            landingScale={landingScale}
+            time={time}
+          />
+        ))}
+      </div>
+    </>
+  );
+}

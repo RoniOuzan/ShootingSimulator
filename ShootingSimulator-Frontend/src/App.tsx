@@ -6,8 +6,10 @@ import TrajectoryVisualizer from "./visualizer/TrajectoryVisualizer";
 import SurfaceSweepView from "./surface/SurfaceSweepView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
 import { usePersistedState } from "./hooks/usePersistedState";
-import type { OptimalResults, SharedConfig, SimulationResults } from "./types";
+import { DEFAULT_PITCH_PER_SPEED, type OptimalResults, type SharedConfig, type SimulationResults } from "./types";
 import OptimalShotView from "./optimal/OptimalShotView";
+import ShotTestView from "./shots/ShotTestView";
+import type { ShotTestResults } from "./shots/shotTest";
 import CalibrationView from "./calibration/CalibrationView";
 import type { ExportMechanism } from "./surface/mechanismExport";
 import type { CalibrationReply } from "./calibration/calibration";
@@ -38,8 +40,9 @@ const DEFAULT_CONFIG: SharedConfig = {
     maxVel: 12,
     angleRobustness: 0.01,
     velocityRobustness: 0.002,
-    angleError: 0.2,
+    angleError: 0.35,
     velocityError: 0.1,
+    pitchPerSpeed: DEFAULT_PITCH_PER_SPEED,
   },
   cost: {
     preset: "BALANCED",
@@ -56,11 +59,12 @@ const DEFAULT_CONFIG: SharedConfig = {
 
 const WS_URL = "ws://localhost:8080";
 
-type TabId = "simulator" | "optimal" | "sweep" | "surface" | "calibration";
+type TabId = "simulator" | "optimal" | "shots" | "sweep" | "surface" | "calibration";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "simulator", label: "Live simulator" },
   { id: "optimal", label: "Optimal shot" },
+  { id: "shots", label: "Shot test" },
   { id: "sweep", label: "Distance sweep" },
   { id: "surface", label: "Surface map" },
   { id: "calibration", label: "Calibration" },
@@ -100,15 +104,14 @@ export default function App() {
   const [sweepResults, setSweepResults] = useState<any[]>([]);
   const [surfaceResults, setSurfaceResults] = useState<any>({});
   const [calibrationReply, setCalibrationReply] = useState<CalibrationReply | null>(null);
+  const [shotTestResults, setShotTestResults] = useState<ShotTestResults | null>(null);
   // The calibration the robot export converts hood angle and wheel speed with (null: not calibrated).
   const [exportMechanism, setExportMechanism] = usePersistedState<ExportMechanism | null>("export_mechanism", null);
   const [optimalResults, setOptimalResults] = useState<OptimalResults>({
     trajectories: [],
     bestTrajectory: null,
-    robustnessData: [],
-    costData: [],
-    velocityGapData: [],
-    gapDerivativeData: [],
+    errorRoom: null,
+    pitchScores: [],
   });
 
   // Calculation state
@@ -170,7 +173,14 @@ export default function App() {
           } else if (message.type === "surfaceResults") {
             setSurfaceResults(message.data || {});
           } else if (message.type === "optimalResults") {
-            setOptimalResults(message.data || {});
+            setOptimalResults({
+              trajectories: message.data.trajectories || [],
+              bestTrajectory: message.data.bestTrajectory || null,
+              errorRoom: message.data.errorRoom || null,
+              pitchScores: message.data.pitchScores || [],
+            });
+          } else if (message.type === "shotTestResults") {
+            setShotTestResults({ ...message.data, receivedAt: performance.now() });
           } else if (message.type === "calibrationResults") {
             setCalibrationReply(message.data || null);
           }
@@ -272,7 +282,7 @@ export default function App() {
     return () => ro.disconnect();
   }, [activeTab]);
 
-  // Number keys 1-4 switch tabs when focus is not in a text field
+  // Number keys switch tabs when focus is not in a text field
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -402,6 +412,15 @@ export default function App() {
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}
+              />
+            )}
+            {activeTab === "shots" && (
+              <ShotTestView
+                isConnected={isConnected}
+                isCalculating={isCalculating}
+                results={shotTestResults}
+                sendMessage={sendMessage}
+                sharedConfig={sharedConfig}
               />
             )}
             {activeTab === "calibration" && (

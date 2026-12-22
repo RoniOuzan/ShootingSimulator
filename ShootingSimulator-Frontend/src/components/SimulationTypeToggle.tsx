@@ -2,7 +2,7 @@ import type { SimulationType } from "../types";
 
 const OPTIONS: { value: SimulationType; label: string; title: string }[] = [
   { value: "CENTER", label: "Centre", title: "Aim every shot at the target centre" },
-  { value: "OPTIMAL", label: "Optimal", title: "Pick the shot with the widest margin between the near and far edges" },
+  { value: "OPTIMAL", label: "Optimal", title: "Pick the shot with the most room for error, anywhere in the target" },
 ];
 
 export default function SimulationTypeToggle({

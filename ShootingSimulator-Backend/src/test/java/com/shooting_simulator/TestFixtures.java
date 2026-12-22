@@ -44,7 +44,7 @@ public final class TestFixtures {
                 minAngle, maxAngle, minVel, maxVel,
                 0.002,  // velocityRobustness
                 0.01,   // angleRobustness
-                0.2,    // angleError
+                0.35,   // angleError
                 0.1,    // velocityError
                 0.22,   // mass
                 0.075,  // radius
@@ -52,7 +52,8 @@ public final class TestFixtures {
                 dragCoeff,
                 spinRPSPerMS,
                 shape,
-                null    // liftCoeff: the shape's default
+                null,   // liftCoeff: the shape's default
+                null    // pitchPerSpeed: the default
         );
     }
 

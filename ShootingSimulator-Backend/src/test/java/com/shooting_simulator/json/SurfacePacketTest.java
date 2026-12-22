@@ -27,13 +27,13 @@ class SurfacePacketTest {
               "target": { "center": { "x": 0, "y": %s }, "minHitAngle": -90, "maxHitAngle": -10, "axis": "HORIZONTAL", "radius": %s },
               "aerodynamics": { "mass": 0.22, "radius": 0.075, "dragCoeff": 0.5, "spinRPSPerMS": 1, "shape": "BALL" },
               "hardware": { "minAngle": 50, "maxAngle": 90, "minVel": 6, "maxVel": 12, "angleRobustness": 0.01,
-                            "velocityRobustness": 0.002, "angleError": 0.2, "velocityError": 0.1 },
+                            "velocityRobustness": 0.002, "angleError": 0.35, "velocityError": 0.1 },
               "cost": { "preset": "BALANCED", "robustnessWeight": 1.0, "initialVelocityWeight": 0.05, "impactVelocityWeight": 0.1,
                         "timeOfFlightWeight": 0.5, "entryAngleWeight": 0.2, "targetImpactAngle": -50 },
               "obstacles": [],
               "resolutionMode": "FAST",
               "physicalValues": { "minAngle": 50, "maxAngle": 90, "minVel": 6, "maxVel": 12, "angleRobustness": 0.01,
-                                  "velocityRobustness": 0.002, "angleError": 0.2, "velocityError": 0.1,
+                                  "velocityRobustness": 0.002, "angleError": 0.35, "velocityError": 0.1,
                                   "mass": 0.22, "radius": 0.075, "dragCoeff": 0.5, "spinRPSPerMS": 1, "shape": "BALL" },
               "sweepBounds": { "minDist": 2, "maxDist": 6, "distStep": 2, "minRadialVel": -2, "maxRadialVel": 2, "radialVelStep": 2 }
             }

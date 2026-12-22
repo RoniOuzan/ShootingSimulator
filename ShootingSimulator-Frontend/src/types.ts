@@ -44,7 +44,12 @@ export interface HardwareLimits {
   velocityRobustness: number;
   angleError: number;
   velocityError: number;
+  /** Degrees of pitch error OPTIMAL takes to be as likely as 1 m/s of speed error. Unset in older saved configs. */
+  pitchPerSpeed?: number;
 }
+
+/** Must match PhysicalValues.DEFAULT_PITCH_PER_SPEED. */
+export const DEFAULT_PITCH_PER_SPEED = 10;
 
 export interface TargetParams {
   center: Translation2d;
@@ -88,14 +93,19 @@ export interface CostConfig {
 }
 
 export interface Sample {
+  time: number;
   position: Translation2d;
   velocity: Translation2d;
 }
 
 export interface Trajectory {
   samples: Sample[];
+  /** Where it passes the target. */
+  hitSample?: Sample;
   initialShootingVelocity: Translation2d;
   tolerance: Tolerance | null;
+  /** Chance to score with the expected mechanism error, 0 to 1. Only on a best shot. */
+  hitChance?: number;
 }
 
 export interface TrajectoryCouple {
@@ -122,13 +132,25 @@ export interface SimulationResults {
   costData: any[];
 }
 
+/** The best shot at one pitch, and how big an error it can take (m/s). */
+export interface PitchScore {
+  angle: number;
+  speed: number;
+  room: number;
+  cost: number;
+}
+
+/** The biggest ellipse of errors around the best shot that all score: half its height (m/s) and half its width (degrees). */
+export interface ErrorRoom {
+  speed: number;
+  pitch: number;
+}
+
 export interface OptimalResults {
   trajectories: TrajectoryCouple[];
   bestTrajectory: Trajectory | null;
-  robustnessData: any[];
-  costData: Translation2d[];
-  velocityGapData: Translation2d[];
-  gapDerivativeData: Translation2d[];
+  errorRoom: ErrorRoom | null;
+  pitchScores: PitchScore[];
 }
 
 export interface Translation2d {

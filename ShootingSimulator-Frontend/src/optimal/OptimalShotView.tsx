@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePersistedState } from "../hooks/usePersistedState";
 import {
+  DEFAULT_PITCH_PER_SPEED,
   parseVelocityVector,
   type OptimalResults,
   type SharedConfig,
+  type Trajectory,
   type TrajectoryCouple,
   type Translation2d,
 } from "../types";
@@ -11,7 +13,7 @@ import { TrajectoryCanvas } from "../visualizer/TrajectoryCanvas";
 import CostChart from "../visualizer/CostChart";
 import ToleranceGraph from "./ToleranceGraph";
 import TrajectorySidebar from "../visualizer/TrajectorySidebar";
-import RobustnessChart from "../visualizer/RobustnessChart";
+import ErrorRoomChart from "./ErrorRoomChart";
 import CanvasControls from "../visualizer/CanvasControls";
 
 interface Props {
@@ -25,6 +27,13 @@ interface Props {
     updates: Partial<SharedConfig[K]>,
   ) => void;
 }
+
+// About one path per degree: every solved pitch would fill the whole area
+const PATHS_SHOWN = 40;
+
+/** The path up to where it passes the target. */
+const untilTarget = (t: Trajectory): Trajectory =>
+  t.hitSample ? { ...t, samples: [...t.samples.filter((s) => s.time < t.hitSample!.time), t.hitSample] } : t;
 
 export default function OptimalShotView({
   isConnected,
@@ -94,9 +103,16 @@ export default function OptimalShotView({
     setPan(DEFAULT_PAN);
   };
 
-  const trajectories: TrajectoryCouple[] = results.trajectories
-    ? results.trajectories
-    : [];
+  const trajectories: TrajectoryCouple[] = results.trajectories;
+  const trajectoryGroups = useMemo(() => {
+    const step = Math.max(1, Math.round(results.trajectories.length / PATHS_SHOWN));
+    const shown = results.trajectories.filter((_, i) => i % step === 0);
+    return [
+      { trajectories: shown.map((couple) => untilTarget(couple.closeTrajectory)), color: "rgba(239, 106, 94, 0.6)", lineWidth: 1.25 },
+      { trajectories: shown.map((couple) => untilTarget(couple.farTrajectory)), color: "rgba(95, 207, 138, 0.6)", lineWidth: 1.25 },
+      { trajectories: results.bestTrajectory ? [untilTarget(results.bestTrajectory)] : [], color: "#f5d409", lineWidth: 5 },
+    ];
+  }, [results.trajectories, results.bestTrajectory]);
 
   return (
     <div className="sweep-view">
@@ -105,7 +121,7 @@ export default function OptimalShotView({
           <div className="view-heading">
             <h2 className="view-title">Optimal shot</h2>
             <span className="view-meta">
-              Scores the velocity gap between the near-edge and far-edge shots at each pitch.
+              The shot with the most room for error, anywhere in the target.
             </span>
           </div>
           <CanvasControls onReset={resetView} />
@@ -115,8 +131,8 @@ export default function OptimalShotView({
           <header className="panel-header">
             <h3 className="panel-title">Trajectory boundaries</h3>
             <div className="legend">
-              <span className="legend-item"><i className="legend-swatch" style={{ background: "#5fcf8a" }} />Near edge</span>
-              <span className="legend-item"><i className="legend-swatch" style={{ background: "#ef6a5e" }} />Far edge</span>
+              <span className="legend-item"><i className="legend-swatch" style={{ background: "#ef6a5e" }} />Slowest that scores</span>
+              <span className="legend-item"><i className="legend-swatch" style={{ background: "#5fcf8a" }} />Fastest that scores</span>
               <span className="legend-item"><i className="legend-swatch" style={{ background: "#f5d409" }} />Best</span>
             </div>
           </header>
@@ -126,23 +142,7 @@ export default function OptimalShotView({
             setInitialX={setInitialX}
             sharedConfig={sharedConfig}
             updateConfig={updateConfig}
-            trajectoryGroups={[
-              {
-                trajectories: trajectories.map((couple) => couple.closeTrajectory),
-                color: "rgba(95, 207, 138, 0.55)",
-                lineWidth: 1.5,
-              },
-              {
-                trajectories: trajectories.map((couple) => couple.farTrajectory),
-                color: "rgba(239, 106, 94, 0.55)",
-                lineWidth: 1.5,
-              },
-              {
-                trajectories: results.bestTrajectory ? [results.bestTrajectory] : [],
-                color: "#f5d409",
-                lineWidth: 3,
-              },
-            ]}
+            trajectoryGroups={trajectoryGroups}
             zoom={zoom}
             setZoom={setZoom}
             pan={pan}
@@ -157,14 +157,15 @@ export default function OptimalShotView({
         <div className="panel-row">
           <section className="view-panel">
             <header className="panel-header">
-              <h3 className="panel-title">Robustness by pitch</h3>
-              <span className="panel-sub">lower is more forgiving</span>
+              <h3 className="panel-title">Room for error by pitch</h3>
+              <span className="panel-sub">how far off a shot can be and still score</span>
             </header>
-            <RobustnessChart
-              data={results.robustnessData}
-              bestAngle={parseVelocityVector(results.bestTrajectory?.initialShootingVelocity).angle}
+            <ErrorRoomChart
+              scores={results.pitchScores}
+              bestAngle={results.bestTrajectory && parseVelocityVector(results.bestTrajectory.initialShootingVelocity).angle}
               minAngle={sharedConfig.hardware.minAngle}
               maxAngle={sharedConfig.hardware.maxAngle}
+              pitchPerSpeed={sharedConfig.hardware.pitchPerSpeed ?? DEFAULT_PITCH_PER_SPEED}
             />
           </section>
           <section className="view-panel">
@@ -173,7 +174,7 @@ export default function OptimalShotView({
               <span className="panel-sub">the solver picks the minimum</span>
             </header>
             <CostChart
-              data={results.costData}
+              data={results.pitchScores.map((s) => ({ x: +s.angle.toFixed(2), y: s.cost, vReq: s.speed.toFixed(2) }))}
               minAngle={sharedConfig.hardware.minAngle}
               maxAngle={sharedConfig.hardware.maxAngle}
               maxLimit={10}
@@ -190,22 +191,10 @@ export default function OptimalShotView({
           <ToleranceGraph
             closeTrajectories={trajectories.map((couple) => couple.closeTrajectory)}
             farTrajectories={trajectories.map((couple) => couple.farTrajectory)}
+            centerTrajectories={trajectories.map((couple) => couple.optimalTrajectory)}
             bestTrajectory={results.bestTrajectory}
+            errorRoom={results.errorRoom}
             hardwareConfig={sharedConfig.hardware}
-            customGraphs={[
-              {
-                name: "Velocity Gap",
-                data: results.velocityGapData,
-                unit: "m/s",
-                color: "#00bcd4",
-              },
-              {
-                name: "Gap Derivative",
-                data: results.gapDerivativeData,
-                unit: "m/s per °",
-                color: "#ff9800",
-              },
-            ]}
           />
           </div>
         </section>

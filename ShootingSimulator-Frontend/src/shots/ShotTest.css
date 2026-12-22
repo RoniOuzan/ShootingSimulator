@@ -1,0 +1,71 @@
+/* Shot test tab. Builds on the shared panel and sidebar styles in App.css. */
+
+.shot-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 30px;
+}
+
+.shot-verdict {
+  flex: 1;
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.shot-verdict b {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.shot-stale {
+  font-size: 0.8rem;
+  color: var(--status-warn);
+}
+
+/* Side by side as soon as it fits, so the two arcs can be compared */
+.shot-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.shot-stats {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.shot-missed {
+  color: var(--status-bad);
+}
+
+.shot-field {
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  max-height: 440px;
+}
+
+.shot-landings-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 8px;
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.shot-landings-head .shot-missed {
+  color: var(--status-bad);
+}
+
+.shot-landings {
+  display: block;
+  width: 100%;
+  height: 150px;
+}
