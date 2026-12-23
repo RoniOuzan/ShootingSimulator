@@ -32,6 +32,13 @@ export const liftFromSpin = (shape: ProjectileShape) => shape === "BALL";
 
 export const liftCoeffOf = (aero: AerodynamicParams) => aero.liftCoeff ?? DEFAULT_LIFT_COEFF[aero.shape];
 
+/**
+ * A ring's inner radius: the one set, or else the 2024 note's proportions (10 in hole, 14 in across). Always less than
+ * the outer radius, or the ring would have no area to make lift with.
+ */
+export const innerRadiusOf = (aero: AerodynamicParams) =>
+  Math.max(0, Math.min(aero.innerRadius || Math.round(((aero.radius * 5) / 7) * 1000) / 1000, aero.radius - 0.001));
+
 /** The value calibration fits as "lift": the spin for a ball, the lift coefficient otherwise. */
 export const liftValueOf = (aero: AerodynamicParams) => (liftFromSpin(aero.shape) ? aero.spinRPSPerMS : liftCoeffOf(aero));
 

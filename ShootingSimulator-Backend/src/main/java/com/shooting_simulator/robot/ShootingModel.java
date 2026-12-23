@@ -281,12 +281,12 @@ public abstract class ShootingModel {
         double flywheelAccelerationMpsSq = flywheelHeld ? 0 : getVelocityAcceleration(pitchDegrees, distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
 
         // Tangential Yaw Calculation (Isolating lateral drift). Yaw is pure geometry, so it uses the real distance.
-        Rotation2d angleToTarget = target.minus(origin).getAngle();
+        Rotation2d angleToTarget = angleOf(target.minus(origin));
         Translation2d lateralDrift = new Translation2d(0, tangentialVelocityMps * flightTimeSeconds).rotateBy(angleToTarget);
 
         // Aim upstream to cancel the drift
         Translation2d effectiveTarget = target.minus(lateralDrift);
-        Rotation2d yaw = effectiveTarget.minus(origin).getAngle();
+        Rotation2d yaw = angleOf(effectiveTarget.minus(origin));
 
         double yawVelocityRadPerSec = getYawVelocity(realDistanceMeters, realDistanceRateMps, tangentialVelocityMps, tangentialAccelerationMpsSq, flightTimeSeconds);
 
@@ -359,11 +359,11 @@ public abstract class ShootingModel {
         double flightTimeSeconds = getFlightTime(pitch.getDegrees(), distanceMeters, radialVelocityMps);
 
         // Calculate ideal upstream yaw to cancel tangential momentum
-        Rotation2d angleToTarget = target.minus(origin).getAngle();
+        Rotation2d angleToTarget = angleOf(target.minus(origin));
         Translation2d lateralDrift = new Translation2d(0, tangentialVelocityMps * flightTimeSeconds).rotateBy(angleToTarget);
 
         Translation2d effectiveTarget = target.minus(lateralDrift);
-        Rotation2d idealYaw = effectiveTarget.minus(origin).getAngle();
+        Rotation2d idealYaw = angleOf(effectiveTarget.minus(origin));
 
         // Calculate how much angular error is allowed by the physical target width
         // Using atan2 effectively builds a cone originating from the robot's lens to the edges of the target.
@@ -457,6 +457,14 @@ public abstract class ShootingModel {
     }
 
     /**
+     * The direction a vector points in. Used instead of Translation2d.getAngle(), which returns a Rotation2d in
+     * WPILib 2026 but an Optional in 2027. A zero vector gives 0 degrees.
+     */
+    private static Rotation2d angleOf(Translation2d vector) {
+        return new Rotation2d(vector.getX(), vector.getY());
+    }
+
+    /**
      * Decomposes a global field-relative vector into target-relative radial and tangential components.
      *
      * @return A Translation2d where:
@@ -469,7 +477,7 @@ public abstract class ShootingModel {
             Translation2d globalVector) {
 
         Translation2d robotToTarget = target.minus(origin);
-        Rotation2d angleToTarget = robotToTarget.getAngle();
+        Rotation2d angleToTarget = angleOf(robotToTarget);
 
         Translation2d standardRelativeVector = globalVector.rotateBy(angleToTarget.unaryMinus());
 

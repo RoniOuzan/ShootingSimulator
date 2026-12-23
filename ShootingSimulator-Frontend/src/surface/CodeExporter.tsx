@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import "./CodeExporter.css"; // IMPORTANT: Import the new CSS file
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
 import { liftCoeffOf, type SharedConfig } from "../types";
-import { buildMechanismCode, UNCALIBRATED_MECHANISM, type ExportMechanism } from "./mechanismExport";
+import { usePersistedState } from "../hooks/usePersistedState";
+import { buildMechanismCode, javaHeader, UNCALIBRATED_MECHANISM, type ExportMechanism, type WpilibYear } from "./mechanismExport";
 
 export interface DataPoint {
   distance: number;
@@ -144,17 +145,13 @@ function generateDerivativeEquation(
 
 // ── Java Generators ──────────────────────────────────────────────────────────
 
-const BASE_PACKAGE = "package frc.robot.subsystems.shooting;";
+function buildPresetCode(year: WpilibYear): string {
+  const lombokNote = year === "2027" ? "\n// WPILib 2027 uses Java 25, which needs Lombok 1.18.40 or newer.\n" : "";
 
-function buildPresetCode(): string {
-  return `${BASE_PACKAGE}
-
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Rotation3d;
-import edu.wpi.first.math.geometry.Translation3d;
+  return `${javaHeader(year, ["Rotation2d", "Rotation3d", "Translation3d"])}
 import lombok.AllArgsConstructor;
 import lombok.Getter;
-
+${lombokNote}
 @Getter
 @AllArgsConstructor
 public class ShootingPreset {
@@ -177,7 +174,7 @@ public class ShootingPreset {
     private final double timestamp;
 
     public ShootingPreset() {
-        this(Rotation2d.kZero, Rotation2d.kZero, 0, 0, 0, 0, 0, false, 0);
+        this(new Rotation2d(), new Rotation2d(), 0, 0, 0, 0, 0, false, 0);
     }
 
     public ShootingPreset(Rotation2d pitch, Rotation2d yaw, double velocity, double timestamp) {
@@ -191,7 +188,7 @@ public class ShootingPreset {
 }`;
 }
 
-function buildAbstractModelCode(): string {
+function buildAbstractModelCode(year: WpilibYear): string {
   // Dynamically generate standard getters and optional derivative methods
   let abstractMethods = "";
 
@@ -255,10 +252,7 @@ function buildAbstractModelCode(): string {
     }
   }
 
-  let code = `${BASE_PACKAGE}
-
-import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Translation2d;
+  let code = `${javaHeader(year, ["Rotation2d", "Translation2d"])}
 
 /**
  * Abstract base class for auto-generated shooter kinematics models.
@@ -413,12 +407,12 @@ ${abstractMethods}
         double flywheelAccelerationMpsSq = flywheelHeld ? 0 : getVelocityAcceleration(pitchDegrees, distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
 
         // Tangential Yaw Calculation (Isolating lateral drift). Yaw is pure geometry, so it uses the real distance.
-        Rotation2d angleToTarget = target.minus(origin).getAngle();
+        Rotation2d angleToTarget = angleOf(target.minus(origin));
         Translation2d lateralDrift = new Translation2d(0, tangentialVelocityMps * flightTimeSeconds).rotateBy(angleToTarget);
 
         // Aim upstream to cancel the drift
         Translation2d effectiveTarget = target.minus(lateralDrift);
-        Rotation2d yaw = effectiveTarget.minus(origin).getAngle();
+        Rotation2d yaw = angleOf(effectiveTarget.minus(origin));
 
         double yawVelocityRadPerSec = getYawVelocity(realDistanceMeters, realDistanceRateMps, tangentialVelocityMps, tangentialAccelerationMpsSq, flightTimeSeconds);
 
@@ -492,11 +486,11 @@ ${abstractMethods}
         double flightTimeSeconds = getFlightTime(pitch.getDegrees(), distanceMeters, radialVelocityMps);
 
         // Calculate ideal upstream yaw to cancel tangential momentum
-        Rotation2d angleToTarget = target.minus(origin).getAngle();
+        Rotation2d angleToTarget = angleOf(target.minus(origin));
         Translation2d lateralDrift = new Translation2d(0, tangentialVelocityMps * flightTimeSeconds).rotateBy(angleToTarget);
 
         Translation2d effectiveTarget = target.minus(lateralDrift);
-        Rotation2d idealYaw = effectiveTarget.minus(origin).getAngle();
+        Rotation2d idealYaw = angleOf(effectiveTarget.minus(origin));
 
         // Calculate how much angular error is allowed by the physical target width
         // Using atan2 effectively builds a cone originating from the robot's lens to the edges of the target.
@@ -590,6 +584,14 @@ ${abstractMethods}
     }
 
     /**
+     * The direction a vector points in. Used instead of Translation2d.getAngle(), which returns a Rotation2d in
+     * WPILib 2026 but an Optional in 2027. A zero vector gives 0 degrees.
+     */
+    private static Rotation2d angleOf(Translation2d vector) {
+        return new Rotation2d(vector.getX(), vector.getY());
+    }
+
+    /**
      * Decomposes a global field-relative vector into target-relative radial and tangential components.
      *
      * @return A Translation2d where:
@@ -602,7 +604,7 @@ ${abstractMethods}
             Translation2d globalVector) {
 
         Translation2d robotToTarget = target.minus(origin);
-        Rotation2d angleToTarget = robotToTarget.getAngle();
+        Rotation2d angleToTarget = angleOf(robotToTarget);
 
         Translation2d standardRelativeVector = globalVector.rotateBy(angleToTarget.unaryMinus());
 
@@ -633,6 +635,7 @@ function buildGeneratedCode(
   sharedConfig: SharedConfig,
   totalPoints: number,
   grid: SweepGrid,
+  year: WpilibYear,
 ): string {
   const hasData = !!models.normal;
   const getEq = (m: any, d: number | null) => hasData ? generateEquation(m, d) : "0.0";
@@ -660,12 +663,12 @@ function buildGeneratedCode(
   const shotCount = grid.shotCells.join("").split("").filter((c) => c === "1").length;
   const cellCount = grid.shotCells.join("").length;
 
-  let javaCode = `${BASE_PACKAGE}
+  let javaCode = `${javaHeader(year)}
 
 // THIS FILE IS AUTO-GENERATED BY THE SHOOTER SIMULATOR. DO NOT EDIT MANUALLY.
 //
 // ==========================================================
-// FRC 2026 REBUILT - Kinematics Simulation Profile
+// FRC ${year} - Kinematics Simulation Profile
 // ==========================================================
 // Dataset Statistics:
 // - Total Simulated Points: ${totalPoints.toLocaleString()}
@@ -687,7 +690,7 @@ function buildGeneratedCode(
 // Aerodynamics:
 // - Projectile Shape:       ${aero.shape}
 // - Mass (kg):              ${aero.mass}
-// - Radius (m):             ${aero.radius}
+// - Radius (m):             ${aero.radius}${aero.shape === "RING" ? `\n// - Inner Radius (m):       ${aero.innerRadius}` : ""}
 // - Drag Coefficient:       ${aero.dragCoeff}
 // - ${aero.shape === "BALL" ? `Spin (rps per m/s):     ${aero.spinRPSPerMS}` : `Lift Coefficient:       ${liftCoeffOf(aero)}`}
 //
@@ -815,6 +818,8 @@ ${javaTable(grid.cellPitchMargins, grid.distances)}
 
 // ── Component ──────────────────────────────────────────────────────────────
 
+const WPILIB_YEARS: WpilibYear[] = ["2026", "2027"];
+
 type Tab = "preset" | "model" | "generated" | "mechanism";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -832,6 +837,7 @@ export default function CodeExporter({
   mechanism = null,
 }: Props) {
   const [tab, setTab] = useState<Tab>("generated");
+  const [year, setYear] = usePersistedState<WpilibYear>("export_wpilibYear", "2027");
   const [copied, setCopied] = useState(false);
   
   const hasData = !!models.normal;
@@ -840,11 +846,11 @@ export default function CodeExporter({
   const totalPoints = (datasetCounts?.normal ?? 0) + (datasetCounts?.min ?? 0) + (datasetCounts?.max ?? 0);
 
   const codes = useMemo(() => ({
-    preset: buildPresetCode(),
-    model: buildAbstractModelCode(),
-    generated: buildGeneratedCode(models, sharedConfig, totalPoints, sweepGrid),
-    mechanism: buildMechanismCode(mechanism ?? UNCALIBRATED_MECHANISM),
-  }), [models, sharedConfig, totalPoints, sweepGrid, mechanism]);
+    preset: buildPresetCode(year),
+    model: buildAbstractModelCode(year),
+    generated: buildGeneratedCode(models, sharedConfig, totalPoints, sweepGrid, year),
+    mechanism: buildMechanismCode(mechanism ?? UNCALIBRATED_MECHANISM, year),
+  }), [models, sharedConfig, totalPoints, sweepGrid, mechanism, year]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(codes[tab]);
@@ -872,13 +878,24 @@ export default function CodeExporter({
           ))}
         </div>
 
-        {/* Copy Button */}
-        <button
-          onClick={handleCopy}
-          className={`copy-btn ${copied ? 'copied' : ''}`}
-        >
-          {copied ? "✓ Copied" : "Copy Source"}
-        </button>
+        <div className="exporter-actions">
+          {/* WPILib renamed its packages in 2027, so the code differs per season */}
+          <div className="segmented compact" role="radiogroup" aria-label="WPILib version">
+            {WPILIB_YEARS.map((y) => (
+              <button key={y} role="radio" aria-checked={year === y} className="segment" onClick={() => setYear(y)}>
+                WPILib {y}
+              </button>
+            ))}
+          </div>
+
+          {/* Copy Button */}
+          <button
+            onClick={handleCopy}
+            className={`copy-btn ${copied ? 'copied' : ''}`}
+          >
+            {copied ? "✓ Copied" : "Copy Source"}
+          </button>
+        </div>
       </div>
 
       {/* Code Display Area */}

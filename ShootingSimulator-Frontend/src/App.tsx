@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Trajectory } from "./components/Icons";
 import "./App.css";
 import DistanceSweepView from "./sweep/DistanceSweepView";
@@ -6,7 +6,7 @@ import TrajectoryVisualizer from "./visualizer/TrajectoryVisualizer";
 import SurfaceSweepView from "./surface/SurfaceSweepView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
 import { usePersistedState } from "./hooks/usePersistedState";
-import { DEFAULT_PITCH_PER_SPEED, type OptimalResults, type SharedConfig, type SimulationResults } from "./types";
+import { DEFAULT_PITCH_PER_SPEED, innerRadiusOf, type OptimalResults, type SharedConfig, type SimulationResults } from "./types";
 import OptimalShotView from "./optimal/OptimalShotView";
 import ShotTestView from "./shots/ShotTestView";
 import type { ShotTestResults } from "./shots/shotTest";
@@ -81,10 +81,15 @@ export default function App() {
   );
 
   // Shared configuration with persistence
-  const [sharedConfig, setSharedConfig] = usePersistedState<SharedConfig>(
+  const [savedConfig, setSharedConfig] = usePersistedState<SharedConfig>(
     "sharedConfig",
     DEFAULT_CONFIG,
   );
+  // Every tab sends the inner radius the sidebar shows, also when it was never set.
+  const sharedConfig = useMemo<SharedConfig>(() => ({
+    ...savedConfig,
+    aerodynamics: { ...savedConfig.aerodynamics, innerRadius: innerRadiusOf(savedConfig.aerodynamics) },
+  }), [savedConfig]);
 
   // Connection state
   const [isConnected, setIsConnected] = useState(false);

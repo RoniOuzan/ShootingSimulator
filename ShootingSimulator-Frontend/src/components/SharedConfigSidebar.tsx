@@ -6,7 +6,7 @@ import type {
   ResolutionMode,
   ProjectileShape,
 } from "../types";
-import { DEFAULT_PITCH_PER_SPEED, liftCoeffOf, liftFromSpin } from "../types";
+import { DEFAULT_PITCH_PER_SPEED, innerRadiusOf, liftCoeffOf, liftFromSpin } from "../types";
 import ControlSlider from "./ControlSlider";
 import "./SharedConfigSidebar.css";
 import ObstacleManagingModel from "./ObstacleManagingModel";
@@ -303,7 +303,7 @@ export default function SharedConfigSidebar({
             {aerodynamics.shape === "RING" && (
               <ControlSlider
                 label="Inner radius"
-                value={aerodynamics.innerRadius || 0.127}
+                value={innerRadiusOf(aerodynamics)}
                 min={0.001}
                 max={aerodynamics.radius - 0.001}
                 step={0.001}

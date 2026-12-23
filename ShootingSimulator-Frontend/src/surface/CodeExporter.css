@@ -32,6 +32,19 @@
   border-radius: var(--radius-md);
 }
 
+/* Stacked, so the file tabs keep enough width for two rows */
+.exporter-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.exporter-actions .copy-btn {
+  justify-content: center;
+}
+
 /* File tabs */
 .tab-btn {
   display: flex;
