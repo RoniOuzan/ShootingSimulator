@@ -98,11 +98,13 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
 
 `ShootingModel` stays physical (pitch and exit speed); the shooter's calibration is a separate generated file, `ShooterMechanism.java`, from `surface/mechanismExport.ts` (no imports, so Node can run it). It converts each preset to hood angle and wheel surface speed with chain-rule feedforward, and checks `willHitTarget` from hood and wheel sensor readings. Its backend copy in `robot/` is written by the template itself with `npm run generate:mechanism` (`scripts/generate-mechanism.mjs`, the Calibration tab's example shooter), so unlike the other copies it never lags: rerun it after changing the template. The calibration it uses is saved by the Calibration tab's "Use in the robot export" (`export_mechanism` in localStorage, held in `App.tsx`); without one it exports hood = pitch and wheel speed = exit speed. `GeneratedShooterProfile.java` in the root package is an older generated format and nothing references it.
 
+The export has a WPILib 2026/2027 switch (`export_wpilibYear` in localStorage, default 2027). `javaHeader` in `mechanismExport.ts` holds the only difference, the packages: `edu.wpi.first` → `org.wpilib`, and new projects' `frc.robot` → `first.robot`. The rest of the templates must use only what both versions have: no `kZero`/`ZERO`, and `angleOf(...)` instead of `Translation2d.getAngle()`, which returns an `Optional` in 2027. Checked against the source of `v2027.1-1.0-beta`; check again when the 2027 release is out.
+
 `util/math/geometry` and `util/math/interpolation` are WPILib-style copies (`Translation2d`, `Rotation2d`, `Pose2d`, …), so the generated code runs on the robot.
 
 ### Frontend layout
 
-- `App.tsx` owns the socket, all result state, and `SharedConfig` (persisted to localStorage through `usePersistedState`). Changing `DEFAULT_CONFIG` has no effect for users who already have a saved config until they press reset in the sidebar.
+- `App.tsx` owns the socket, all result state, and `SharedConfig` (persisted to localStorage through `usePersistedState`). A ring's unset inner radius is filled in there (`innerRadiusOf`), so the sidebar and every request use the same one. Changing `DEFAULT_CONFIG` has no effect for users who already have a saved config until they press reset in the sidebar.
 - `SharedConfigSidebar` edits the config shared by all the tabs. Each tab view builds its own request payload from it:
   - `visualizer/` → `calculate`
   - `optimal/` → `optimal`
