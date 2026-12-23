@@ -43,6 +43,19 @@ public class TrajectoryOptimalChooser extends Chooser {
 
     /** At a robustness weight of 1, each extra 1% chance to miss costs 0.5: as much as 1 s of flight at a weight of 0.5. */
     private static final double SCALE_MISS_CHANCE = 50;
+    /**
+     * Shots that are almost certain all have a miss chance near zero, but not the same room for error. The logarithm
+     * of the miss chance still tells them apart, so it is added with this weight. It hardly matters once more than 1% miss.
+     */
+    private static final double SCALE_ROOM = 0.1;
+    private static final double LOWEST_MISS_CHANCE = 1e-14; // about as exact as the miss chance is
+
+    /**
+     * Always added per m/s of exit speed, whatever the weights. At a vertical target, shots 10 degrees apart can have
+     * the same room for error. Without this the best one is picked by rounding and jumps around with distance, which
+     * the exported polynomials can't follow.
+     */
+    private static final double PREFER_SLOWER = 0.03;
     private static final double SCALE_VELOCITY = 0.1;
     private static final double SCALE_TIME = 1.0;
     private static final double SCALE_ANGLE = 0.01;
@@ -170,7 +183,10 @@ public class TrajectoryOptimalChooser extends Chooser {
         Sample hit = shot.getHitSample();
         double entryAngleError = Math.abs(hit.getVelocity().getAngle().getDegrees() - this.costWeights.targetImpactAngle());
 
-        return missChance * SCALE_MISS_CHANCE * this.costWeights.robustnessWeight()
+        double robustness = missChance * SCALE_MISS_CHANCE + SCALE_ROOM * Math.log(1 + missChance / LOWEST_MISS_CHANCE);
+
+        return robustness * this.costWeights.robustnessWeight()
+                + shot.getInitialShootingVelocity().getNorm() * PREFER_SLOWER
                 + shot.getInitialShootingVelocity().getNorm() * SCALE_VELOCITY * this.costWeights.initialVelocityWeight()
                 + hit.getVelocity().getNorm() * SCALE_VELOCITY * this.costWeights.impactVelocityWeight()
                 + hit.getTime() * SCALE_TIME * this.costWeights.timeOfFlightWeight()

@@ -250,6 +250,22 @@ class HitChanceTest {
         }
     }
 
+    /** At a vertical target many very different shots are equally good, so it must stay with one kind. */
+    @ParameterizedTest(name = "radial velocity {0}")
+    @CsvSource({"-2", "-1", "0"})
+    void theBestShotAtAVerticalTargetDoesNotJump(double radialVelocity) {
+        Setup setup = new Setup(new TargetConfig(new Translation2d(0, TARGET_HEIGHT), TARGET_RADIUS, TargetAxis.VERTICAL, -60, 60), List.of());
+        PhysicalValues hw = defaultBall();
+        hw.minAngle = 20;
+        hw.maxAngle = 80;
+        double previous = Double.NaN;
+        for (double distance = 2; distance <= 6; distance += 0.25) {
+            double speed = best(SimulationType.OPTIMAL, setup, distance, radialVelocity, hw).getInitialShootingVelocity().getNorm();
+            if (!Double.isNaN(previous)) assertEquals(previous, speed, 0.6, "speed at " + distance);
+            previous = speed;
+        }
+    }
+
     @Test
     void normalTailMatchesKnownValues() {
         assertEquals(0.5, HitChance.chanceAbove(0), 1e-6);
