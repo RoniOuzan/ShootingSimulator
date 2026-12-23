@@ -361,14 +361,11 @@ export function TrajectoryCanvas({
     ctx.strokeStyle = "rgba(255, 68, 68, 0.8)";
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(
-      targetScreen.x - sharedConfig.target.radius * zoom,
-      targetScreen.y,
-    );
-    ctx.lineTo(
-      targetScreen.x + sharedConfig.target.radius * zoom,
-      targetScreen.y,
-    );
+    const targetReach = sharedConfig.target.radius * zoom;
+    const targetDx = sharedConfig.target.axis === "HORIZONTAL" ? targetReach : 0;
+    const targetDy = sharedConfig.target.axis === "VERTICAL" ? targetReach : 0;
+    ctx.moveTo(targetScreen.x - targetDx, targetScreen.y - targetDy);
+    ctx.lineTo(targetScreen.x + targetDx, targetScreen.y + targetDy);
     ctx.stroke();
 
     // --- Draw Trajectories by Group ---
@@ -391,6 +388,8 @@ export function TrajectoryCanvas({
     initialX,
     sharedConfig.origin.initialY,
     sharedConfig.target.center,
+    sharedConfig.target.radius,
+    sharedConfig.target.axis,
     sharedConfig.obstacles,
     trajectoryGroups,
     zoom,

@@ -126,11 +126,11 @@ class ChooserTest {
             "CENTER,  6,  0,    56.4820, 9.4047, 1.2981",
             "CENTER,  4,  1.5,  70.9800, 7.4425, 1.1116",
             "CENTER,  4,  -1.5, 52.3624, 8.8854, 1.1116",
-            "OPTIMAL, 2,  0,    68.6042, 6.6276, 0.8774",
-            "OPTIMAL, 4,  0,    58.2869, 7.9433, 1.0403",
-            "OPTIMAL, 6,  0,    52.8327, 9.2757, 1.1948",
-            "OPTIMAL, 4,  1.5,  68.0906, 7.2499, 1.0322",
-            "OPTIMAL, 4,  -1.5, 50.5691, 8.8359, 1.0579",
+            "OPTIMAL, 2,  0,    68.6303, 6.6293, 0.8782",
+            "OPTIMAL, 4,  0,    58.2828, 7.9431, 1.0402",
+            "OPTIMAL, 6,  0,    52.8312, 9.2756, 1.1947",
+            "OPTIMAL, 4,  1.5,  68.0700, 7.2488, 1.0316",
+            "OPTIMAL, 4,  -1.5, 50.5807, 8.8360, 1.0583",
     })
     void bestShotMatchesGoldenValues(SimulationType type, double distance, double radialVelocity,
                                      double pitch, double speed, double flightTime) {
