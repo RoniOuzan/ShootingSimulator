@@ -266,6 +266,41 @@ class HitChanceTest {
         }
     }
 
+    /**
+     * Whether a shot scores doesn't depend on what the flywheel can do, so near its fastest speed the scoring
+     * speeds must not be cut off, and the tolerance must not suddenly tilt another way.
+     */
+    @Test
+    void theFlywheelLimitDoesNotCutTheScoringSpeeds() {
+        // At 5 m, driving away at 1 m/s, this ring needs the lowest pitch and the fastest speed there is
+        double previousTilt = Double.NaN;
+        for (double distance = 4.6; distance < 5.05; distance += 0.1) {
+            HitChance limited = new HitChance(ringSolver(distance, 12), false);
+            HitChance free = new HitChance(ringSolver(distance, 20), false);
+            for (double pitch = 48; pitch <= 60; pitch += 1) {
+                List<HitChance.SpeedRange> expected = free.scoringSpeeds(pitch), actual = limited.scoringSpeeds(pitch);
+                assertEquals(expected.size(), actual.size());
+                for (int i = 0; i < expected.size(); i++) {
+                    assertEquals(expected.get(i).low(), actual.get(i).low(), 1e-3, distance + " m, " + pitch + " deg, slowest");
+                    assertEquals(expected.get(i).high(), actual.get(i).high(), 1e-3, distance + " m, " + pitch + " deg, fastest");
+                }
+            }
+
+            double tilt = new TrajectoryOptimalChooser(shooterAt(distance, -1), target(), ring(12), balancedCost(), List.of(), OptimalResolution.BALANCED)
+                    .getBestTrajectory().getTolerance().getEllipseAngle();
+            if (!Double.isNaN(previousTilt)) assertEquals(previousTilt, tilt, 0.5, "tilt jumps at " + distance + " m");
+            previousTilt = tilt;
+        }
+    }
+
+    private static PhysicalValues ring(double maxVel) {
+        return new PhysicalValues(50, 90, 6, maxVel, 0.002, 0.01, 0.35, 0.1, 0.235, 0.178, 0.127, 0.5, 1, "RING", null, null);
+    }
+
+    private static TrajectorySolver ringSolver(double distance, double maxVel) {
+        return new TrajectorySolver(shooterAt(distance, -1), target(), ring(maxVel), List.of(), OptimalResolution.BALANCED);
+    }
+
     @Test
     void normalTailMatchesKnownValues() {
         assertEquals(0.5, HitChance.chanceAbove(0), 1e-6);

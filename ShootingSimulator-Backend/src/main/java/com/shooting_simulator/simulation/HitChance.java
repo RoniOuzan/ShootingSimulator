@@ -27,7 +27,7 @@ public class HitChance {
 
     private static final double PITCH_SPAN = 8;          // how far to follow the pitch error, in standard deviations (5 makes visible steps)
     private static final int PITCHES_PER_SIGMA = 2;      // enough for a normal distribution: finer changes nothing
-    private static final double SPEED_SPAN = 5;          // how far past the flywheel limits an error can carry the speed
+    private static final double SPEED_SPAN = 1.5;        // how far past the flywheel limits to look for scoring speeds, as a factor
     private static final double SPEED_PRECISION = 1e-3;  // of the scoring speeds, in standard deviations
     private static final int INTERVAL_CHECKS = 12;       // shots checked inside a range that may be partly blocked
     private static final double MIN_SIGMA = 1e-3;
@@ -197,11 +197,12 @@ public class HitChance {
     /**
      * The exit speeds that score at this pitch, slowest first. Usually one range, from the shot that just reaches
      * one edge of the target to the shot that just reaches the other. An obstacle or the allowed entry angle can
-     * cut it short or split it. It goes a little past the flywheel limits, because an error can.
+     * cut it short or split it. The flywheel limits don't: an error can carry the speed past them, and the tolerance
+     * needs both real edges ({@link #reachableScoringSpeeds} applies the limits).
      */
     public List<SpeedRange> scoringSpeeds(double pitch) {
-        double slowest = Math.max(1e-3, this.physicalValues.minVel - SPEED_SPAN * this.speedSigma);
-        double fastest = this.physicalValues.maxVel + SPEED_SPAN * this.speedSigma;
+        double slowest = Math.max(1e-3, this.physicalValues.minVel / SPEED_SPAN);
+        double fastest = this.physicalValues.maxVel * SPEED_SPAN;
 
         double low = speedLandingAt(-this.target.radius(), pitch, slowest, fastest);
         double high = speedLandingAt(this.target.radius(), pitch, slowest, fastest);
