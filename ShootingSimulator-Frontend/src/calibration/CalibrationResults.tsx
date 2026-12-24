@@ -3,7 +3,7 @@ import { CHART, axisProps, legendStyle } from "../components/chartTheme";
 import { ChartTooltip } from "../components/ChartParts";
 import { liftFromSpin, liftValueOf, type AerodynamicParams } from "../types";
 import type { ExportMechanism } from "../surface/mechanismExport";
-import { STATUS_LABEL, STATUS_TONE, type CalibrationResult, type Determination, type Mechanism, type ParsedShot } from "./calibration";
+import { STATUS_LABEL, STATUS_TONE, isStanding, type CalibrationResult, type Determination, type Mechanism, type ParsedShot } from "./calibration";
 
 interface Props {
   result: CalibrationResult;
@@ -67,8 +67,8 @@ function FlightStat({ label, d, current, digits }: { label: string; d: Determina
 export default function CalibrationResults({
   result, shots, aerodynamics, onApply, currentMechanism, exportMechanism, onUseInExport,
 }: Props) {
-  const standing = result.shots.flatMap((s, i) => (s.eta != null && shots[i]?.radialVelocity === 0 ? [{ hood: shots[i].hood, eta: s.eta }] : []));
-  const driving = result.shots.flatMap((s, i) => (s.eta != null && shots[i] && shots[i].radialVelocity !== 0 ? [{ hood: shots[i].hood, eta: s.eta }] : []));
+  const standing = result.shots.flatMap((s, i) => (s.eta != null && shots[i] && isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
+  const driving = result.shots.flatMap((s, i) => (s.eta != null && shots[i] && !isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
   const line = [
     { hood: result.minHood, fit: result.etaAtMinHood },
     { hood: result.maxHood, fit: result.etaAtMaxHood },

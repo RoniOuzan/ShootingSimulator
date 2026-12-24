@@ -1,11 +1,15 @@
 package com.shooting_simulator.simulation.calibration;
 
 import com.shooting_simulator.TestFixtures;
+import com.shooting_simulator.robot.FakeFlywheel;
+import com.shooting_simulator.robot.ShotLogger;
 import com.shooting_simulator.simulation.calibration.Calibrator.CalibrationResult;
 import com.shooting_simulator.simulation.calibration.Calibrator.Status;
 import com.shooting_simulator.simulation.records.PhysicalValues;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -132,6 +136,36 @@ class CalibratorTest {
         assertEquals(truth.lift(), result.lift().value(), 0.5, result.lift().toString());
         assertEquals(truth.eta(18, 12), result.eta().at(18), 0.01);
         assertTrue(result.rms() < 0.06, "rms " + result.rms());
+    }
+
+    /** The whole chain: the exported ShotLogger notices the shots on a made-up robot, and only the landings are added. */
+    @Test
+    void shotsLoggedByTheRobotFindTheShooter(@TempDir File folder) {
+        Truth truth = new Truth(0.5, 2.0, 0.62, 0.003, 0);
+        for (int seed = 0; seed < 5; seed++) {
+            ShotLogger logger = new ShotLogger(folder);
+            FakeFlywheel robot = new FakeFlywheel(logger, seed);
+            List<CalibrationShot> logged = new ArrayList<>();
+            for (CalibrationShot shot : shoot(truth, 0.03, seed, STATIONARY, DRIVING)) {
+                robot.hood = shot.hood();
+                robot.drive(8, 0);
+                robot.spinUp(shot.wheelSpeed());
+                robot.drive(shot.distance() + shot.radialVelocity() * 0.33, shot.radialVelocity());
+                robot.run(0.3);
+                robot.fire(); // leaves 0.03 s later, at the shot's distance
+                robot.run(0.5);
+                ShotLogger.Shot log = robot.logged.get(logged.size());
+                logged.add(new CalibrationShot(log.distance(), log.radialVelocity(), log.hoodDegrees(), log.wheelSurfaceSpeed(), shot.miss()));
+            }
+            logger.close();
+            assertEquals(logged.size(), robot.logged.size());
+
+            CalibrationResult result = calibrate(guess(0.5, 0.5), logged, false, true);
+            assertEquals(truth.eta(18, 12), result.eta().at(18), 0.015, "seed " + seed);
+            assertEquals(truth.eta(36, 12), result.eta().at(36), 0.015, "seed " + seed);
+            assertEquals(truth.lift(), result.lift().value(), 0.7, "seed " + seed + " " + result.lift());
+            assertTrue(result.rms() < 0.08, "seed " + seed + " rms " + result.rms());
+        }
     }
 
     @Test

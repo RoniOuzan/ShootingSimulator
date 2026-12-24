@@ -10,6 +10,7 @@ import {
   EXAMPLE_MECHANISM,
   MECHANISM_PRESETS,
   exampleRows,
+  isStanding,
   parseShots,
   type CalibrationReply,
   type MeasuredAt,
@@ -42,18 +43,23 @@ export default function CalibrationView({
   const [fitDrag, setFitDrag] = usePersistedState("calibration_fitDrag", true);
   const [fitLift, setFitLift] = usePersistedState("calibration_fitLift", true);
 
-  const { shots, problem } = useMemo(() => parseShots(rows), [rows]);
+  // The shots the last reply was fitted to
+  const [fittedShots, setFittedShots] = usePersistedState("calibration_fittedShots", "");
+
+  const { shots, rowIds, withoutLanding, problem } = useMemo(() => parseShots(rows), [rows]);
   const landingHeight = measuredAt === "TARGET" ? sharedConfig.target.center.y : sharedConfig.aerodynamics.radius;
-  const standingCount = shots.filter((s) => s.radialVelocity === 0).length;
+  const standingCount = shots.filter(isStanding).length;
   const drivingCount = shots.length - standingCount;
   const spinLift = liftFromSpin(sharedConfig.aerodynamics.shape);
 
   const result = reply?.result ?? null;
-  // Per-shot results only line up with the table while it has the same number of rows.
-  const resultMatches = result != null && result.shots.length === rows.length;
+  // The result only says something about the shots it was fitted to.
+  const resultMatches = result != null && !isCalculating && result.shots.length === shots.length && fittedShots === JSON.stringify(shots);
+  const resultOfRow = new Map(resultMatches ? rowIds.map((id, i) => [id, result.shots[i]]) : []);
 
   const run = () => {
     if (!isConnected || isCalculating || problem) return;
+    setFittedShots(JSON.stringify(shots));
     sendMessage(
       {
         type: "calibrate",
@@ -106,6 +112,10 @@ export default function CalibrationView({
               height, hood and flywheel limits.
             </li>
             <li>
+              <b>Let the robot log its shots:</b> add ShotLogger.java from the robot export (Surface map tab) and call
+              it every loop. It writes down everything about a shot except where it landed.
+            </li>
+            <li>
               <b>Put a mark on the floor</b> at a known distance from the shooter, under the target or on its own.
               Film each shot from the side so you can see where it crossed the target's height, or measure where
               it first touches the floor (then choose “Floor” on the right).
@@ -119,8 +129,11 @@ export default function CalibrationView({
               show the projectile's lift; standing shots cannot tell it apart from the wheel efficiency.
             </li>
             <li>
-              <b>For each shot write down</b> the distance, driving speed, hood angle and wheel surface speed the
-              robot logged, and how far past (+) or short (−) of the mark the ball landed, in cm.
+              <b>For each shot write down</b> its number from the Driver Station console, and how far past (+) or
+              short (−) of the mark the ball landed, in cm.
+            </li>
+            <li>
+              <b>Load the robot's file</b> below and fill in the landings. Leave one empty to skip a bad shot.
             </li>
             <li>
               <b>Calibrate,</b> check that every shot's “Model off” is within your measuring error, then use the
@@ -129,8 +142,13 @@ export default function CalibrationView({
           </ol>
         </Section>
 
-        <ShotTable rows={rows} setRows={setRows} onLoadExample={loadExample} result={resultMatches ? result : null} />
+        <ShotTable rows={rows} setRows={setRows} onLoadExample={loadExample} resultOfRow={resultOfRow} />
 
+        {withoutLanding > 0 && (
+          <p className="hint">
+            {withoutLanding === 1 ? "1 shot has no landing filled in and is left out." : `${withoutLanding} shots have no landing filled in and are left out.`}
+          </p>
+        )}
         {problem && rows.length > 0 && <p className="calib-problem">{problem}</p>}
         {reply?.error && <p className="calib-problem">The solver could not calibrate: {reply.error}</p>}
 
@@ -145,10 +163,10 @@ export default function CalibrationView({
             onUseInExport={onUseInExport}
           />
         ) : (
-          rows.length > 0 && !reply?.error && (
+          !problem && !reply?.error && (
             <div className="empty-state boxed calib-empty">
-              <strong>{result ? "Shots changed since the last fit" : "Not calibrated yet"}</strong>
-              Press Calibrate to fit these {rows.length} shots.
+              <strong>{isCalculating ? "Fitting…" : result ? "Shots changed since the last fit" : "Not calibrated yet"}</strong>
+              {!isCalculating && `Press Calibrate to fit ${shots.length === 1 ? "this shot" : `these ${shots.length} shots`}.`}
             </div>
           )
         )}
