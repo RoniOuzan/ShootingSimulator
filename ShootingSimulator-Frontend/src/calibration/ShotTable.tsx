@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Close } from "../components/Icons";
 import {
   SHOT_FIELDS,
   emptyRow,
   parseCsv,
   toCsv,
-  type CalibrationResult,
+  type ShotResult,
   type ShotField,
   type ShotRow,
 } from "./calibration";
@@ -14,8 +14,8 @@ interface Props {
   rows: ShotRow[];
   setRows: (rows: ShotRow[]) => void;
   onLoadExample: () => void;
-  /** The last calibration's per-shot results, when they still match these rows. */
-  result: CalibrationResult | null;
+  /** The last calibration's result for each row it used, by row id; empty when the shots have changed since. */
+  resultOfRow: Map<string, ShotResult>;
 }
 
 const COLUMNS: { field: ShotField; label: string; unit: string; hint: string }[] = [
@@ -28,7 +28,8 @@ const COLUMNS: { field: ShotField; label: string; unit: string; hint: string }[]
 
 const fmt = (v: number | null | undefined, digits: number) => (v == null ? "—" : v.toFixed(digits));
 
-export default function ShotTable({ rows, setRows, onLoadExample, result }: Props) {
+export default function ShotTable({ rows, setRows, onLoadExample, resultOfRow }: Props) {
+  const fileInput = useRef<HTMLInputElement>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [pasteNote, setPasteNote] = useState<string | null>(null);
@@ -36,16 +37,36 @@ export default function ShotTable({ rows, setRows, onLoadExample, result }: Prop
   const update = (id: string, field: ShotField, value: string) =>
     setRows(rows.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
 
-  const importPaste = () => {
-    const { rows: parsed, skipped } = parseCsv(pasteText);
+  /** Adds the shots in this text, and returns whether there were any. */
+  const importText = (text: string, nothingRead: string) => {
+    const { rows: parsed, skipped } = parseCsv(text);
     if (parsed.length === 0) {
-      setPasteNote("No rows read. Each line needs five numbers: distance, driving, hood, wheel, landed.");
-      return;
+      setPasteNote(nothingRead);
+      return false;
     }
-    setRows([...rows.filter((r) => SHOT_FIELDS.some((f) => f !== "radialVelocity" && r[f] !== "")), ...parsed]);
-    setPasteText("");
-    setPasteOpen(false);
-    setPasteNote(`Added ${parsed.length} shot${parsed.length === 1 ? "" : "s"}${skipped ? `, skipped ${skipped} line${skipped === 1 ? "" : "s"}` : ""}.`);
+    const known = new Set(rows.map((r) => r.id));
+    const added = parsed.filter((r) => !known.has(r.id) && known.add(r.id));
+    const already = parsed.length - added.length;
+    setRows([...rows.filter((r) => SHOT_FIELDS.some((f) => f !== "radialVelocity" && r[f] !== "")), ...added]);
+    setPasteNote([
+      `Added ${added.length} shot${added.length === 1 ? "" : "s"}`,
+      already ? `${already} already here` : "",
+      skipped ? `skipped ${skipped} line${skipped === 1 ? "" : "s"}` : "",
+    ].filter(Boolean).join(", ") + ".");
+    return true;
+  };
+
+  const importPaste = () => {
+    if (importText(pasteText, "No rows read. Each line needs five numbers: distance, driving, hood, wheel, landed.")) {
+      setPasteText("");
+      setPasteOpen(false);
+    }
+  };
+
+  const importFiles = async (input: HTMLInputElement) => {
+    const texts = await Promise.all([...(input.files ?? [])].map((file) => file.text()));
+    input.value = ""; // so the same file can be chosen again
+    if (texts.length > 0) importText(texts.join("\n"), "No shots found. Choose the shots-….csv file the robot's ShotLogger wrote.");
   };
 
   const clearAll = () => {
@@ -60,8 +81,6 @@ export default function ShotTable({ rows, setRows, onLoadExample, result }: Prop
     setPasteNote("Copied as CSV.");
   };
 
-  const shotResults = result && result.shots.length === rows.length ? result.shots : null;
-
   return (
     <section className="view-panel calib-panel">
       <header className="panel-header">
@@ -71,6 +90,11 @@ export default function ShotTable({ rows, setRows, onLoadExample, result }: Prop
 
       <div className="calib-toolbar">
         <button className="btn-secondary" onClick={() => setRows([...rows, emptyRow()])}>Add shot</button>
+        <button className="btn-secondary" onClick={() => fileInput.current?.click()}>Load robot file</button>
+        <input
+          ref={fileInput} type="file" accept=".csv,text/csv" multiple hidden
+          onChange={(e) => void importFiles(e.target)} aria-label="Robot shot files"
+        />
         <button className="btn-secondary" onClick={() => setPasteOpen(!pasteOpen)} aria-expanded={pasteOpen}>Paste rows</button>
         <button className="btn-secondary" onClick={copyCsv} disabled={rows.length === 0}>Copy as CSV</button>
         <span className="calib-toolbar-gap" />
@@ -95,7 +119,7 @@ export default function ShotTable({ rows, setRows, onLoadExample, result }: Prop
       {rows.length === 0 ? (
         <div className="empty-state calib-empty">
           <strong>No shots yet</strong>
-          Add shots one at a time, paste rows from a log, or load the example to see how it works.
+          Load the file the robot logged, add shots one at a time, or load the example to see how it works.
         </div>
       ) : (
         <div className="accuracy-scroll">
@@ -118,12 +142,19 @@ export default function ShotTable({ rows, setRows, onLoadExample, result }: Prop
             </thead>
             <tbody>
               {rows.map((r, i) => {
-                const s = shotResults?.[i];
+                const s = resultOfRow.get(r.id);
                 const off = s?.residual == null ? null : s.residual * 100;
                 const tone = off == null ? "var(--status-bad)" : Math.abs(off) <= 10 ? "var(--status-good)" : Math.abs(off) <= 25 ? "var(--status-warn)" : "var(--status-bad)";
                 return (
                   <tr key={r.id}>
-                    <td className="na">{i + 1}</td>
+                    <td className="na">
+                      {i + 1}
+                      {r.robotShot && (
+                        <span className="th-sub" title={`Shot ${r.robotShot.number} in the robot's log, ${r.robotShot.time}`}>
+                          robot {r.robotShot.number}
+                        </span>
+                      )}
+                    </td>
                     {COLUMNS.map((c) => (
                       <td key={c.field}>
                         <input

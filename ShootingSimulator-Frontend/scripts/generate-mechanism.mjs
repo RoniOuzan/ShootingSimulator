@@ -1,8 +1,9 @@
-// Regenerates the backend's reference copy of ShooterMechanism.java from the export template
-// (src/surface/mechanismExport.ts), so ShooterMechanismTest checks exactly what the export produces.
-// Uses the Calibration tab's example shooter. Run from this folder: npm run generate:mechanism
+// Regenerates the backend's reference copies of ShooterMechanism.java and ShotLogger.java from the export templates
+// (src/surface/mechanismExport.ts, shotLoggerExport.ts), so ShooterMechanismTest and ShotLoggerTest check exactly what
+// the export produces. Uses the Calibration tab's example shooter. Run from this folder: npm run generate:mechanism
 import { writeFileSync } from "node:fs";
 import { buildMechanismCode } from "../src/surface/mechanismExport.ts";
+import { buildShotLoggerCode } from "../src/surface/shotLoggerExport.ts";
 
 const EXAMPLE = {
   pitchAtZero: 90,
@@ -15,6 +16,11 @@ const EXAMPLE = {
   source: { date: "on the Calibration tab's example data", shots: 22, typicalMissCm: 2.5 },
 };
 
-const out = new URL("../../ShootingSimulator-Backend/src/main/java/com/shooting_simulator/robot/ShooterMechanism.java", import.meta.url);
-writeFileSync(out, buildMechanismCode(EXAMPLE, "simulator").replace(/\n/g, "\r\n"));
-console.log("wrote", out.pathname);
+for (const [name, code] of [
+  ["ShooterMechanism", buildMechanismCode(EXAMPLE, "simulator")],
+  ["ShotLogger", buildShotLoggerCode("simulator")],
+]) {
+  const out = new URL(`../../ShootingSimulator-Backend/src/main/java/com/shooting_simulator/robot/${name}.java`, import.meta.url);
+  writeFileSync(out, code.replace(/\n/g, "\r\n"));
+  console.log("wrote", out.pathname);
+}

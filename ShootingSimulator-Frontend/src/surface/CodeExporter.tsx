@@ -5,6 +5,7 @@ import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
 import { liftCoeffOf, type SharedConfig } from "../types";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { buildMechanismCode, javaHeader, UNCALIBRATED_MECHANISM, type ExportMechanism, type WpilibYear } from "./mechanismExport";
+import { buildShotLoggerCode } from "./shotLoggerExport";
 
 export interface DataPoint {
   distance: number;
@@ -820,13 +821,14 @@ ${javaTable(grid.cellPitchMargins, grid.distances)}
 
 const WPILIB_YEARS: WpilibYear[] = ["2026", "2027"];
 
-type Tab = "preset" | "model" | "generated" | "mechanism";
+type Tab = "preset" | "model" | "generated" | "mechanism" | "logger";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "preset", label: "ShootingPreset.java", icon: "📦" },
   { id: "model", label: "ShootingModel.java", icon: "📐" },
   { id: "generated", label: "GeneratedShooterModel.java", icon: "⚙️" },
   { id: "mechanism", label: "ShooterMechanism.java", icon: "🔧" },
+  { id: "logger", label: "ShotLogger.java", icon: "📝" },
 ];
 
 export default function CodeExporter({
@@ -850,6 +852,7 @@ export default function CodeExporter({
     model: buildAbstractModelCode(year),
     generated: buildGeneratedCode(models, sharedConfig, totalPoints, sweepGrid, year),
     mechanism: buildMechanismCode(mechanism ?? UNCALIBRATED_MECHANISM, year),
+    logger: buildShotLoggerCode(year),
   }), [models, sharedConfig, totalPoints, sweepGrid, mechanism, year]);
 
   const handleCopy = async () => {

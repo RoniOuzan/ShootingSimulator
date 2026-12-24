@@ -12,6 +12,8 @@ export interface ShotRow {
   wheelSpeed: string;
   /** Where the ball crossed the measurement height, relative to the mark: + long, − short (cm). */
   missCm: string;
+  /** The number and time the robot logged this shot with, to find it in the notes of where the shots landed. */
+  robotShot?: { number: string; time: string };
 }
 
 export const SHOT_FIELDS = ["distance", "radialVelocity", "hood", "wheelSpeed", "missCm"] as const;
@@ -100,53 +102,107 @@ export const emptyRow = (): ShotRow => ({
 
 const toNumber = (text: string) => (text.trim() === "" ? NaN : Number(text));
 
-/** The shots as numbers, or the first problem found. */
-export function parseShots(rows: ShotRow[]): { shots: ParsedShot[]; problem: string | null } {
+/** Below this driving speed (m/s) the robot is standing: a logged speed is never exactly 0. */
+const STANDING_SPEED = 0.1;
+export const isStanding = (shot: ParsedShot) => Math.abs(shot.radialVelocity) < STANDING_SPEED;
+
+export interface ParsedShots {
+  shots: ParsedShot[];
+  /** The table row each shot came from. */
+  rowIds: string[];
+  /** How many rows are left out because their landing is not filled in. */
+  withoutLanding: number;
+  problem: string | null;
+}
+
+/** The shots as numbers, or the first problem found. Rows without a landing are left out. */
+export function parseShots(rows: ShotRow[]): ParsedShots {
   const shots: ParsedShot[] = [];
+  const rowIds: string[] = [];
+  const failed = (problem: string): ParsedShots => ({ shots: [], rowIds: [], withoutLanding: 0, problem });
+
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
+    if (r.missCm.trim() === "") continue;
     const values = SHOT_FIELDS.map((f) => toNumber(r[f]));
     if (values.some((v) => !Number.isFinite(v))) {
-      return { shots: [], problem: `Shot ${i + 1} has an empty or non-numeric cell.` };
+      return failed(`Shot ${i + 1} has an empty or non-numeric cell.`);
     }
     const [distance, radialVelocity, hood, wheelSpeed, missCm] = values;
     if (distance <= 0 || wheelSpeed <= 0) {
-      return { shots: [], problem: `Shot ${i + 1} needs a positive distance and wheel speed.` };
+      return failed(`Shot ${i + 1} needs a positive distance and wheel speed.`);
     }
     shots.push({ distance, radialVelocity, hood, wheelSpeed, miss: missCm / 100 });
+    rowIds.push(r.id);
   }
-  if (shots.length === 0) return { shots, problem: "Add at least one shot." };
-  return { shots, problem: null };
+  if (shots.length === 0) return failed(rows.length === 0 ? "Add at least one shot." : "Fill in where the shots landed.");
+  return { shots, rowIds, withoutLanding: rows.length - shots.length, problem: null };
 }
 
+/** The columns of a CSV file with a header: what the robot's ShotLogger writes (shotLoggerExport.ts) and toCsv copies. */
+const CSV_COLUMNS = {
+  shot: "shot", time: "time",
+  distance: "distance_m", radialVelocity: "radial_velocity_mps", hood: "hood_deg", wheelSpeed: "wheel_speed_mps", missCm: "miss_cm",
+} as const;
+type CsvColumn = keyof typeof CSV_COLUMNS;
+
+const isNumber = (text: string) => text !== "" && Number.isFinite(Number(text));
+
 /**
- * Reads pasted rows: distance, radial velocity, hood, wheel speed, miss (cm), separated by commas, tabs or
- * semicolons. Lines that do not start with a number (a header) are skipped.
+ * Reads shots from text. With a header, as in the robot's file, columns go by name and the landing may still be
+ * empty. Without one, each line is distance, radial velocity, hood, wheel speed, miss (cm), separated by commas, tabs
+ * or semicolons.
  */
 export function parseCsv(text: string): { rows: ShotRow[]; skipped: number } {
   const rows: ShotRow[] = [];
   let skipped = 0;
-  for (const line of text.split(/\r?\n/)) {
-    const cells = line.split(/[,;\t]/).map((c) => c.trim()).filter((c) => c !== "");
-    if (cells.length === 0) continue;
-    if (cells.length < 5 || cells.slice(0, 5).some((c) => !Number.isFinite(Number(c)))) {
-      skipped++;
+  let header: { names: string[]; separator: string } | null = null;
+
+  for (const line of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    if (line.replace(/[,;\s]/g, "") === "") continue;
+
+    if (line.includes(CSV_COLUMNS.distance) && line.includes(CSV_COLUMNS.wheelSpeed)) {
+      const separator = [";", "\t"].find((s) => line.includes(s)) ?? ",";
+      header = { names: line.split(separator).map((n) => n.trim()), separator };
       continue;
     }
-    rows.push({
-      id: newRowId(),
-      distance: cells[0],
-      radialVelocity: cells[1],
-      hood: cells[2],
-      wheelSpeed: cells[3],
-      missCm: cells[4],
-    });
+
+    let row: ShotRow;
+    if (header) {
+      const { names, separator } = header;
+      const cells = line.split(separator).map((c) => c.trim());
+      const cell = (column: CsvColumn) => cells[names.indexOf(CSV_COLUMNS[column])] ?? "";
+      // Excel separates by semicolons where the decimal point is a comma
+      const number = (column: CsvColumn) => (separator === "," ? cell(column) : cell(column).replace(",", "."));
+      const robotShot = cell("shot") === "" ? undefined : { number: cell("shot"), time: cell("time") };
+      row = {
+        // The same shot always gets the same id, so loading a file twice doesn't add it twice
+        id: robotShot ? `robot-${robotShot.time}-${robotShot.number}` : newRowId(),
+        distance: number("distance"),
+        radialVelocity: number("radialVelocity"),
+        hood: number("hood"),
+        wheelSpeed: number("wheelSpeed"),
+        missCm: number("missCm"),
+        robotShot,
+      };
+    } else {
+      const cells = line.split(/[,;\t]/).map((c) => c.trim()).filter((c) => c !== "");
+      const [distance = "", radialVelocity = "", hood = "", wheelSpeed = "", missCm = "?"] = cells;
+      row = { id: newRowId(), distance, radialVelocity, hood, wheelSpeed, missCm };
+    }
+
+    const complete = SHOT_FIELDS.every((f) => isNumber(row[f]) || (f === "missCm" && row[f] === ""));
+    if (complete) rows.push(row);
+    else skipped++;
   }
   return { rows, skipped };
 }
 
 export const toCsv = (rows: ShotRow[]) =>
-  ["distance_m,radial_velocity_mps,hood_deg,wheel_speed_mps,miss_cm", ...rows.map((r) => SHOT_FIELDS.map((f) => r[f]).join(","))].join("\n");
+  [
+    Object.values(CSV_COLUMNS).join(","),
+    ...rows.map((r) => [r.robotShot?.number ?? "", r.robotShot?.time ?? "", ...SHOT_FIELDS.map((f) => r[f])].join(",")),
+  ].join("\n");
 
 /**
  * Example shots from a made-up shooter (generated by the backend's CalibratorTest generator): hood measured from
