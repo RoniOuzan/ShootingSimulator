@@ -377,7 +377,11 @@ ${abstractMethods}
 
         double realRadialVelocityMps = decomposedVelocity.getX();
         double tangentialVelocityMps = decomposedVelocity.getY();
-        double tangentialAccelerationMpsSq = decomposedAcceleration.getY();
+
+        // The direction to the target turns while strafing, which turns some of one velocity into the other.
+        double targetDirectionRate = realDistanceMeters < 1e-6 ? 0 : -tangentialVelocityMps / realDistanceMeters;
+        double radialVelocityRate = decomposedAcceleration.getX() + tangentialVelocityMps * targetDirectionRate;
+        double tangentialVelocityRate = decomposedAcceleration.getY() - realRadialVelocityMps * targetDirectionRate;
 
         // Positive radial velocity means closing in, so distance shrinks: d(distance)/dt = -radialVelocity.
         double realDistanceRateMps = -realRadialVelocityMps;
@@ -389,41 +393,57 @@ ${abstractMethods}
 
         // An input held at an edge doesn't change, so it contributes no feedforward.
         double distanceRateMps = distanceMeters == realDistanceMeters ? realDistanceRateMps : 0;
-        double radialAccelerationMpsSq = radialVelocityMps == realRadialVelocityMps ? decomposedAcceleration.getX() : 0;
+        double radialAccelerationMpsSq = radialVelocityMps == realRadialVelocityMps ? radialVelocityRate : 0;
 
-        // Calculate Base Targets. The pitch is held at the pivot limit when the polynomial asks for more.
-        double rawPitchDegrees = getAngle(distanceMeters, radialVelocityMps);
+        // The shot without sideways motion. The pitch is held at the pivot limit when the polynomial asks for more.
         double pitchDegrees = getTargetAngle(distanceMeters, radialVelocityMps);
-        boolean pitchHeld = pitchDegrees != rawPitchDegrees;
-        // Never ask for a speed the flywheel can't reach: outside the usable cells the polynomials extrapolate.
-        double rawFlywheelVelocityMps = getVelocity(pitchDegrees, distanceMeters, radialVelocityMps);
-        double flywheelVelocityMps = clamp(rawFlywheelVelocityMps, getMinFlywheelVelocity(), getMaxFlywheelVelocity());
-        boolean flywheelHeld = flywheelVelocityMps != rawFlywheelVelocityMps;
+        boolean pitchHeld = pitchDegrees != getAngle(distanceMeters, radialVelocityMps);
+        double speedMps = getVelocity(pitchDegrees, distanceMeters, radialVelocityMps);
         double flightTimeSeconds = getFlightTime(pitchDegrees, distanceMeters, radialVelocityMps);
 
-        // Multivariable Chain Rule for Time Derivatives (d/dt)
-        // A pitch held at the pivot limit doesn't move, so it gets no feedforward.
-        double pitchVelRadPerSec = pitchHeld ? 0 : getPitchVelocity(distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
-        // Likewise a flywheel speed held at its limit.
-        double flywheelAccelerationMpsSq = flywheelHeld ? 0 : getVelocityAcceleration(pitchDegrees, distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
+        // Its rates of change by the multivariable chain rule. A pitch held at the pivot limit doesn't move.
+        double pitchRate = pitchHeld ? 0 : getPitchVelocity(distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
+        double speedRate = getVelocityAcceleration(pitchDegrees, distanceMeters, radialVelocityMps, distanceRateMps, radialAccelerationMpsSq);
 
-        // Tangential Yaw Calculation (Isolating lateral drift). Yaw is pure geometry, so it uses the real distance.
-        Rotation2d angleToTarget = angleOf(target.minus(origin));
-        Translation2d lateralDrift = new Translation2d(0, tangentialVelocityMps * flightTimeSeconds).rotateBy(angleToTarget);
+        // Subtract the robot's sideways velocity from the shot. The robot gives it back to the ball, so over the field
+        // the ball flies exactly like the shot without sideways motion. (Radial velocity is already in the polynomials.)
+        ShotVector shot = ShotVector.of(pitchDegrees, speedMps, -tangentialVelocityMps);
+        ShotVector shotRate = shot.rate(pitchRate, speedRate, -tangentialVelocityRate);
 
-        // Aim upstream to cancel the drift
-        Translation2d effectiveTarget = target.minus(lateralDrift);
-        Rotation2d yaw = angleOf(effectiveTarget.minus(origin));
+        // That takes a lower pitch. If the pivot can't go that low, start from a higher shot that also scores.
+        double speedPerDegree = Math.tan(Math.toRadians(getToleranceEllipseAngle(pitchDegrees, distanceMeters, radialVelocityMps)));
+        double raisedDegrees = 0;
+        for (int i = 0; i < 5 && shot.pitchDegrees() < getMinAngle() - 1e-9; i++) {
+            raisedDegrees += getMinAngle() - shot.pitchDegrees();
+            shot = ShotVector.of(pitchDegrees + raisedDegrees, speedMps + raisedDegrees * speedPerDegree, -tangentialVelocityMps);
+        }
+        boolean raised = raisedDegrees > 0;
+        if (raised) {
+            // Raise it at the rate that keeps the pitch at the limit
+            double lowering = shot.pitchRate(shot.rate(pitchRate, speedRate, -tangentialVelocityRate));
+            double raisingRate = -lowering / shot.pitchRate(shot.rate(1, Math.toDegrees(speedPerDegree), 0));
+            shotRate = shot.rate(pitchRate + raisingRate, speedRate + raisingRate * Math.toDegrees(speedPerDegree), -tangentialVelocityRate);
+        }
 
-        double yawVelocityRadPerSec = getYawVelocity(realDistanceMeters, realDistanceRateMps, tangentialVelocityMps, tangentialAccelerationMpsSq, flightTimeSeconds);
+        // Never ask for a speed the flywheel can't reach: outside the usable cells the polynomials extrapolate.
+        double flywheelVelocityMps = clamp(shot.speed(), getMinFlywheelVelocity(), getMaxFlywheelVelocity());
+        boolean flywheelHeld = flywheelVelocityMps != shot.speed();
+
+        Rotation2d yaw = angleOf(target.minus(origin)).plus(new Rotation2d(shot.yaw()));
+
+        // A shot that had to change because of a limit may no longer score
+        if (raised || flywheelHeld) {
+            inRange = inRange && willHitTarget(Rotation2d.fromDegrees(shot.pitchDegrees()), yaw, flywheelVelocityMps,
+                    origin, originVelocity, target, getTargetRadius());
+        }
 
         return new ShootingPreset(
-                Rotation2d.fromDegrees(pitchDegrees),
+                Rotation2d.fromDegrees(clamp(shot.pitchDegrees(), getMinAngle(), getMaxAngle())),
                 yaw,
                 flywheelVelocityMps,
-                pitchVelRadPerSec,
-                yawVelocityRadPerSec,
-                flywheelAccelerationMpsSq,
+                raised ? 0 : shot.pitchRate(shotRate),
+                targetDirectionRate + shot.yawRate(shotRate),
+                flywheelHeld ? 0 : shot.speedRate(shotRate),
                 flightTimeSeconds,
                 inRange,
                 timestamp
@@ -468,37 +488,24 @@ ${abstractMethods}
             return false;
         }
 
-        // Evaluate both sub-tolerances
-        return isPitchAndVelocityInTolerance(pitch, velocity, distanceMeters, radialVelocityMps) &&
-                isYawInTolerance(pitch, yaw, origin, target, distanceMeters, radialVelocityMps, tangentialVelocityMps, targetRadiusMeters);
-    }
+        // The opposite of getPreset: add the robot's sideways velocity to the shot the shooter would make now. What
+        // is left of it sideways is a miss, and the rest is a shot without sideways motion, which the tolerances are for.
+        double yawFromTarget = yaw.minus(angleOf(target.minus(origin))).getRadians();
+        double horizontal = velocity * Math.cos(pitch.getRadians());
+        ShotVector shot = new ShotVector(
+                horizontal * Math.cos(yawFromTarget),
+                horizontal * Math.sin(yawFromTarget) + tangentialVelocityMps,
+                velocity * Math.sin(pitch.getRadians()));
 
-    private boolean isYawInTolerance(
-            Rotation2d pitch,
-            Rotation2d yaw,
-            Translation2d origin,
-            Translation2d target,
-            double distanceMeters,
-            double radialVelocityMps,
-            double tangentialVelocityMps,
-            double targetRadiusMeters
-    ) {
-        // Get flight time to calculate expected lateral drift
-        double flightTimeSeconds = getFlightTime(pitch.getDegrees(), distanceMeters, radialVelocityMps);
+        // Seen from above the ball flies straight, so it passes the target this far to the side
+        double towardTargetMps = shot.forward() + radialVelocityMps;
+        if (towardTargetMps <= 0 || Math.abs(shot.sideways()) / towardTargetMps * distanceMeters > targetRadiusMeters) {
+            return false;
+        }
 
-        // Calculate ideal upstream yaw to cancel tangential momentum
-        Rotation2d angleToTarget = angleOf(target.minus(origin));
-        Translation2d lateralDrift = new Translation2d(0, tangentialVelocityMps * flightTimeSeconds).rotateBy(angleToTarget);
-
-        Translation2d effectiveTarget = target.minus(lateralDrift);
-        Rotation2d idealYaw = angleOf(effectiveTarget.minus(origin));
-
-        // Calculate how much angular error is allowed by the physical target width
-        // Using atan2 effectively builds a cone originating from the robot's lens to the edges of the target.
-        double allowedYawErrorRad = Math.atan2(targetRadiusMeters, distanceMeters);
-
-        // Compare actual vs ideal
-        return Math.abs(yaw.minus(idealYaw).getRadians()) <= allowedYawErrorRad;
+        return isPitchAndVelocityInTolerance(
+                new Rotation2d(Math.atan2(shot.up(), shot.forward())), Math.hypot(shot.forward(), shot.up()),
+                distanceMeters, radialVelocityMps);
     }
 
     private boolean isPitchAndVelocityInTolerance(Rotation2d pitch, double velocity, double distanceMeters, double radialVelocityMps) {
@@ -560,19 +567,35 @@ ${abstractMethods}
         return (dVelocityDistance * distanceRateMps) + (dVelocityRadialVelocity * radialAccelerationMpsSq);
     }
 
-    private double getYawVelocity(double distanceMeters, double distanceRateMps, double tangentialVelocityMps, double tangentialAccelerationMpsSq, double flightTimeSeconds) {
-        // Component 1: Base tracking (rotating to track stationary target while strafing)
-        // If we strafe Left (positive), we must rotate Right (negative)
-        double baseTrackingRate = -tangentialVelocityMps / distanceMeters;
+    /** The velocity the shooter gives the ball, in parts: toward the target, to the left and up (m/s). */
+    private record ShotVector(double forward, double sideways, double up) {
 
-        // Component 2: The rate of change of our lead angle offset via the quotient rule
-        double driftMeters = tangentialVelocityMps * flightTimeSeconds;
-        double driftDerivativeMps = tangentialAccelerationMpsSq * flightTimeSeconds;
+        /** A straight shot at this pitch and speed, with this much sideways velocity added. */
+        static ShotVector of(double pitchDegrees, double speed, double sideways) {
+            double pitch = Math.toRadians(pitchDegrees);
+            return new ShotVector(speed * Math.cos(pitch), sideways, speed * Math.sin(pitch));
+        }
 
-        double denominator = (distanceMeters * distanceMeters) + (driftMeters * driftMeters);
-        double leadAdjustmentRate = ((driftMeters * distanceRateMps) - (driftDerivativeMps * distanceMeters)) / denominator;
+        double horizontal() { return Math.hypot(forward, sideways); }
+        double pitchDegrees() { return Math.toDegrees(Math.atan2(up, horizontal())); }
+        double speed() { return Math.hypot(horizontal(), up); }
+        /** From the direction to the target, in radians. */
+        double yaw() { return Math.atan2(sideways, forward); }
 
-        return baseTrackingRate + leadAdjustmentRate;
+        /** How fast this vector changes, when the straight shot's pitch (rad/s) and speed and the sideways velocity do. */
+        ShotVector rate(double pitchRate, double speedRate, double sidewaysRate) {
+            double straightSpeed = Math.hypot(forward, up);
+            return new ShotVector(
+                    speedRate * forward / straightSpeed - up * pitchRate,
+                    sidewaysRate,
+                    speedRate * up / straightSpeed + forward * pitchRate);
+        }
+
+        double horizontalRate(ShotVector rate) { return (forward * rate.forward + sideways * rate.sideways) / horizontal(); }
+        /** In rad/s, like yawRate. */
+        double pitchRate(ShotVector rate) { return (horizontal() * rate.up - up * horizontalRate(rate)) / (speed() * speed()); }
+        double yawRate(ShotVector rate) { return (forward * rate.sideways - sideways * rate.forward) / (horizontal() * horizontal()); }
+        double speedRate(ShotVector rate) { return (horizontal() * horizontalRate(rate) + up * rate.up) / speed(); }
     }
 
     /** The optimal pitch, held within the pivot's limits (getAngle alone can ask for more than the pivot can reach). */

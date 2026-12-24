@@ -243,20 +243,41 @@ class ShootingModelTest {
         return model.getPreset(new Translation2d(x, 0), new Translation2d(v0 + accel * t, 0), new Translation2d(accel, 0), TARGET);
     }
 
+    /** Driving in any direction while accelerating in another: every feedforward is how fast its setpoint changes. */
     @Test
-    void yawFeedforwardRoughlyMatchesHowYawChangesWhileStrafing() {
-        // At t=0 the robot is 3 m away and moving purely sideways at 1 m/s.
-        double strafe = 1.0;
-        ShootingPreset now = presetStrafing(strafe, 0);
-        double yawRate = (presetStrafing(strafe, H).getYaw().getRadians() - presetStrafing(strafe, -H).getYaw().getRadians()) / (2 * H);
+    void feedforwardMatchesHowTheSetpointsChangeInEveryDirection() {
+        int raised = 0;
+        for (double distance : new double[]{3, 4.5, 6}) {
+            for (double vx : new double[]{-1.5, 0, 1}) {
+                for (double vy : new double[]{-2.5, -1, 0.5, 2}) {
+                    Translation2d start = new Translation2d(TARGET.getX() - distance, 0.7);
+                    Translation2d velocity = new Translation2d(vx, vy), acceleration = new Translation2d(0.8, -1.2);
+                    // A higher minimum pitch in half of the cases, where the pitch has to be held at it
+                    for (double minAngle : new double[]{model.getMinAngle(), 62}) {
+                        ShootingModel model = new GeneratedShooterModel() {
+                            @Override protected double getMinAngle() { return minAngle; }
+                            // This model's own tilt was not fitted for that minimum. About what the simulator gives instead:
+                            @Override public double getToleranceEllipseAngle(double angle, double d, double vr) { return 2.2 - 0.6 * (d - 4) + 0.5 * vr; }
+                        };
+                        ShootingPreset now = drive(model, start, velocity, acceleration, 0);
+                        ShootingPreset before = drive(model, start, velocity, acceleration, -H), after = drive(model, start, velocity, acceleration, H);
+                        String at = distance + " m, driving " + vx + ", " + vy + ", min pitch " + minAngle;
+                        boolean isRaised = now.getPitch().getDegrees() < minAngle + 1e-6;
+                        if (isRaised) raised++;
 
-        // getYawVelocity holds flight time constant, so this is approximate; within 10% is the bar.
-        assertEquals(yawRate, now.getDYaw(), 0.1 * Math.abs(yawRate), "yaw rad/s");
-        assertTrue(now.getYaw().getRadians() < 0, "strafing left (+y) must aim to the right of the target to cancel drift");
+                        double tolerance = isRaised ? 0.05 : 1e-4; // held there, the slow change of the tilt itself is left out
+                        assertEquals((after.getPitch().getRadians() - before.getPitch().getRadians()) / (2 * H), now.getDPitch(), tolerance, "pitch rad/s, " + at);
+                        assertEquals(after.getYaw().minus(before.getYaw()).getRadians() / (2 * H), now.getDYaw(), tolerance, "yaw rad/s, " + at);
+                        assertEquals((after.getVelocity() - before.getVelocity()) / (2 * H), now.getDVelocity(), tolerance * 5, "flywheel m/s², " + at);
+                    }
+                }
+            }
+        }
+        assertTrue(raised > 5, "some cases must be held at the minimum pitch, were " + raised);
     }
 
-    private ShootingPreset presetStrafing(double strafe, double t) {
-        return model.getPreset(new Translation2d(2, strafe * t), new Translation2d(0, strafe), new Translation2d(), TARGET);
+    private static ShootingPreset drive(ShootingModel model, Translation2d start, Translation2d velocity, Translation2d acceleration, double t) {
+        return model.getPreset(start.plus(velocity.times(t)).plus(acceleration.times(t * t / 2)), velocity.plus(acceleration.times(t)), acceleration, TARGET);
     }
 
     // ── Sign convention between the robot model and the simulator ───────────────────────────────
