@@ -301,7 +301,7 @@ public class HitChance {
 
     /** Where the shot passes the target, signed so that it grows with speed. Minus infinity if it never gets there. */
     private double landing(double pitch, double speed) {
-        Sample hit = this.solver.simulateTrajectory(speed, Rotation2d.fromDegrees(pitch), false, false, this.isFlat).getHitSample();
+        Sample hit = this.solver.simulateHit(speed, Rotation2d.fromDegrees(pitch), false, this.isFlat);
         if (hit == null) return Double.NEGATIVE_INFINITY;
 
         double offset = this.target.axis().getErrorAxis(hit.getPosition()) - this.target.axis().getErrorAxis(this.target.center());
@@ -311,7 +311,7 @@ public class HitChance {
     }
 
     private boolean scores(double pitch, double speed) {
-        return this.target.isScored(this.solver.simulateTrajectory(speed, Rotation2d.fromDegrees(pitch), false, true, this.isFlat).getHitSample());
+        return this.target.isScored(this.solver.simulateHit(speed, Rotation2d.fromDegrees(pitch), true, this.isFlat));
     }
 
     /** The chance that a standard normal value is above x, accurate to 7 digits however small it is (Numerical Recipes erfcc). */

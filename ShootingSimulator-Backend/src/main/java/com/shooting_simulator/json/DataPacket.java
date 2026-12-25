@@ -12,7 +12,7 @@ public interface DataPacket {
 
     /** The same trajectory with fewer samples: enough to draw it. */
     default Trajectory thin(Trajectory t) {
-        return new Trajectory(decimate(t.getSamples(), 10), t.getHitSample(), t.isHitTarget(), t.getInitialShootingVelocity(), t.isFlat());
+        return new Trajectory(decimate(t.getSamples(), 5), t.getHitSample(), t.isHitTarget(), t.getInitialShootingVelocity(), t.isFlat());
     }
 
     default <T> List<T> decimate(List<T> list, int stride) {

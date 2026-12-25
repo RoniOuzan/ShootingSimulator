@@ -6,6 +6,7 @@ import com.shooting_simulator.simulation.obstacles.Obstacle;
 import com.shooting_simulator.simulation.physics.TrajectorySolver;
 import com.shooting_simulator.simulation.records.CostWeights;
 import com.shooting_simulator.simulation.records.PhysicalValues;
+import com.shooting_simulator.simulation.records.Sample;
 import com.shooting_simulator.simulation.records.ShooterState;
 import com.shooting_simulator.simulation.records.TargetConfig;
 import com.shooting_simulator.simulation.resolution.CenterResolution;
@@ -95,25 +96,25 @@ public class TrajectoryCenterChooser extends Chooser {
         double posCenter = this.target.axis().getErrorAxis(trajectory.getHitSample().getPosition());
 
         // --- Measure Angle Sensitivity (+ and -) ---
-        Trajectory tAnglePlus = this.builder.simulateTrajectory(vNorm, rotCenter.plus(Rotation2d.fromDegrees(epsAngle)), false, true, isFlat);
-        double posAnglePlus = (tAnglePlus != null && tAnglePlus.isReachedTargetHeight())
-                ? this.target.axis().getErrorAxis(tAnglePlus.getHitSample().getPosition())
+        Sample tAnglePlus = this.builder.simulateHit(vNorm, rotCenter.plus(Rotation2d.fromDegrees(epsAngle)), true, isFlat);
+        double posAnglePlus = tAnglePlus != null
+                ? this.target.axis().getErrorAxis(tAnglePlus.getPosition())
                 : posCenter;
 
-        Trajectory tAngleMinus = this.builder.simulateTrajectory(vNorm, rotCenter.minus(Rotation2d.fromDegrees(epsAngle)), false, true, isFlat);
-        double posAngleMinus = (tAngleMinus != null && tAngleMinus.isReachedTargetHeight())
-                ? this.target.axis().getErrorAxis(tAngleMinus.getHitSample().getPosition())
+        Sample tAngleMinus = this.builder.simulateHit(vNorm, rotCenter.minus(Rotation2d.fromDegrees(epsAngle)), true, isFlat);
+        double posAngleMinus = tAngleMinus != null
+                ? this.target.axis().getErrorAxis(tAngleMinus.getPosition())
                 : posCenter;
 
         // --- Measure Velocity Sensitivity (+ and -) ---
-        Trajectory tVelPlus = this.builder.simulateTrajectory(vNorm + epsVel, rotCenter, false, true, isFlat);
-        double posVelPlus = (tVelPlus != null && tVelPlus.isReachedTargetHeight())
-                ? this.target.axis().getErrorAxis(tVelPlus.getHitSample().getPosition())
+        Sample tVelPlus = this.builder.simulateHit(vNorm + epsVel, rotCenter, true, isFlat);
+        double posVelPlus = tVelPlus != null
+                ? this.target.axis().getErrorAxis(tVelPlus.getPosition())
                 : posCenter;
 
-        Trajectory tVelMinus = this.builder.simulateTrajectory(vNorm - epsVel, rotCenter, false, true, isFlat);
-        double posVelMinus = (tVelMinus != null && tVelMinus.isReachedTargetHeight())
-                ? this.target.axis().getErrorAxis(tVelMinus.getHitSample().getPosition())
+        Sample tVelMinus = this.builder.simulateHit(vNorm - epsVel, rotCenter, true, isFlat);
+        double posVelMinus = tVelMinus != null
+                ? this.target.axis().getErrorAxis(tVelMinus.getPosition())
                 : posCenter;
 
         // Calculate signed derivatives for both sides (Forward and Backward Difference)
@@ -232,21 +233,21 @@ public class TrajectoryCenterChooser extends Chooser {
 
     private double calculateMaxErrorForExitVelocity(Trajectory trajectory) {
         Translation2d velocity = trajectory.getInitialShootingVelocity();
-        Trajectory before = this.builder.simulateTrajectory(velocity.getNorm() - this.physicalValues.velocityRobustness, velocity.getAngle(), false, true, trajectory.isFlat());
-        Trajectory after = this.builder.simulateTrajectory(velocity.getNorm() + this.physicalValues.velocityRobustness, velocity.getAngle(), false, true, trajectory.isFlat());
+        Sample before = this.builder.simulateHit(velocity.getNorm() - this.physicalValues.velocityRobustness, velocity.getAngle(), true, trajectory.isFlat());
+        Sample after = this.builder.simulateHit(velocity.getNorm() + this.physicalValues.velocityRobustness, velocity.getAngle(), true, trajectory.isFlat());
 
-        if (!after.isReachedTargetHeight() || !before.isReachedTargetHeight()) return MISS_TARGET_COST;
-        return SCALE_ROBUSTNESS * (this.target.axis().getErrorAxis(after.getHitSample().getPosition()) - this.target.axis().getErrorAxis(before.getHitSample().getPosition()));
+        if (after == null || before == null) return MISS_TARGET_COST;
+        return SCALE_ROBUSTNESS * (this.target.axis().getErrorAxis(after.getPosition()) - this.target.axis().getErrorAxis(before.getPosition()));
     }
 
     private double calculateMaxErrorForAngle(Trajectory trajectory) {
         Translation2d velocity = trajectory.getInitialShootingVelocity();
         Rotation2d estimatedAngleError = Rotation2d.fromDegrees(this.physicalValues.angleRobustness);
-        Trajectory before = this.builder.simulateTrajectory(velocity.getNorm(), velocity.getAngle().minus(estimatedAngleError), false, true, trajectory.isFlat());
-        Trajectory after = this.builder.simulateTrajectory(velocity.getNorm(), velocity.getAngle().plus(estimatedAngleError), false, true, trajectory.isFlat());
+        Sample before = this.builder.simulateHit(velocity.getNorm(), velocity.getAngle().minus(estimatedAngleError), true, trajectory.isFlat());
+        Sample after = this.builder.simulateHit(velocity.getNorm(), velocity.getAngle().plus(estimatedAngleError), true, trajectory.isFlat());
 
-        if (!after.isReachedTargetHeight() || !before.isReachedTargetHeight()) return MISS_TARGET_COST;
-        return SCALE_ROBUSTNESS * (this.target.axis().getErrorAxis(after.getHitSample().getPosition()) - this.target.axis().getErrorAxis(before.getHitSample().getPosition()));
+        if (after == null || before == null) return MISS_TARGET_COST;
+        return SCALE_ROBUSTNESS * (this.target.axis().getErrorAxis(after.getPosition()) - this.target.axis().getErrorAxis(before.getPosition()));
     }
 
     private List<Trajectory> calculateTrajectories() {

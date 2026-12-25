@@ -4,10 +4,10 @@ import lombok.Getter;
 
 @Getter
 public enum OptimalResolution implements Resolution {
-    FAST(0.01, 0.000_1, 0.000_1, 0.0005, 1),
-    BALANCED(0.005, 0.000_01, 0.000_01, 0.001, 0.1),
-    ACCURATE(0.002, 0.000_001, 0.000_001, 0.000_1, 0.01),
-    ORBIT(0.002, 0.000_000_1, 0.000_000_1, 0.000_01, 0.001),
+    FAST(0.05, 0.000_1, 0.000_1, 0.0005, 1),
+    BALANCED(0.05, 0.000_01, 0.000_01, 0.001, 0.1),
+    ACCURATE(0.02, 0.000_001, 0.000_001, 0.000_1, 0.01),
+    ORBIT(0.01, 0.000_000_1, 0.000_000_1, 0.000_01, 0.001),
     ;
 
     private final double period;
