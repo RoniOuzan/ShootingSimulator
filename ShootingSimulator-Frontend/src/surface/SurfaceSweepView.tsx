@@ -1,15 +1,14 @@
-import MultivariateLinearRegression from "ml-regression-multivariate-linear";
 import { useMemo } from "react";
 import ControlSlider from "../components/ControlSlider";
 import ProgressOverlay from "../components/ProgressOverlay";
 import { usePersistedState } from "../hooks/usePersistedState";
 import type { SharedConfig, SimulationType } from "../types";
 import CodeExporter, {
-  getPolynomialFeatures,
   type ModelState,
   type SweepGrid,
 } from "./CodeExporter";
 import type { ExportMechanism } from "./mechanismExport";
+import { fitPolynomial, fitPolynomialPastLimits, getPolynomialFeatures, termCount, type LimitSample } from "./polynomialFit";
 import SurfaceSweepCharts from "./SurfaceSweepCharts";
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
@@ -61,7 +60,11 @@ interface Props {
   exportMechanism: ExportMechanism | null;
 }
 
-function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max"): ModelState {
+/** Points per term the normal regime's fit needs: with fewer, a high degree follows the points but wiggles between them. */
+const POINTS_PER_TERM = 1.5;
+
+/** Fits every output of one regime. limits: where the pitch must stay past the pivot limit (normal regime). */
+function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max", limits: LimitSample[] = []): ModelState {
   const result: ModelState = { models: {}, degrees: {} };
   if (data.length === 0) return result;
 
@@ -71,13 +74,13 @@ function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max"): ModelSt
     
     if (targetDeg !== null) {
       let safeDeg = targetDeg;
-      const minRequired = (d: number) => ((d + 1) * (d + 2)) / 2;
-      while (safeDeg > 1 && data.length < minRequired(safeDeg)) safeDeg--;
+      const pointsPerTerm = regime === "normal" ? POINTS_PER_TERM : 1;
+      while (safeDeg > 1 && data.length < termCount(safeDeg) * pointsPerTerm) safeDeg--;
 
-      const X = data.map((p) => getPolynomialFeatures(p.distance, p.radialVelocity, safeDeg).features);
-      const Y = data.map((p) => [p.outputs[key]]);
-      
-      result.models[key] = new MultivariateLinearRegression(X, Y, { intercept: false });
+      const samples = data.map((p) => ({ distance: p.distance, radialVelocity: p.radialVelocity, value: p.outputs[key] }));
+      result.models[key] = config.isBoundaryAxis
+        ? fitPolynomialPastLimits(samples, limits, safeDeg)
+        : fitPolynomial(samples, safeDeg);
       result.degrees[key] = safeDeg;
     } else {
       result.models[key] = null;
@@ -306,11 +309,17 @@ export default function SurfaceSweepView({
   }, [surfaceData, sharedConfig.hardware, boundaryKey]);
 
 
-  const models = useMemo(() => ({
-    normal: fitRegime(exportDataset.normal, "normal"),
-    min: fitRegime(exportDataset.min, "min"),
-    max: fitRegime(exportDataset.max, "max"),
-  }), [exportDataset]);
+  const models = useMemo(() => {
+    const { minAngle, maxAngle } = sharedConfig.hardware;
+    const atLimit = (points: DataPoint[], limit: number, side: "min" | "max"): LimitSample[] =>
+      points.map((p) => ({ distance: p.distance, radialVelocity: p.radialVelocity, limit, side }));
+    return {
+      normal: fitRegime(exportDataset.normal, "normal",
+        [...atLimit(exportDataset.min, minAngle, "min"), ...atLimit(exportDataset.max, maxAngle, "max")]),
+      min: fitRegime(exportDataset.min, "min"),
+      max: fitRegime(exportDataset.max, "max"),
+    };
+  }, [exportDataset, sharedConfig.hardware]);
 
   // The sweep grid the polynomials were fitted on, which of its cells the robot may shoot in, and each cell's
   // measured fit error. Read from the data, not the sliders, which may have moved since the sweep ran.

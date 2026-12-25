@@ -1,7 +1,7 @@
-import MultivariateLinearRegression from "ml-regression-multivariate-linear";
 import { useMemo, useState } from "react";
 import "./CodeExporter.css"; // IMPORTANT: Import the new CSS file
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
+import { getPolynomialFeatures, type PolynomialModel } from "./polynomialFit";
 import { liftCoeffOf, type SharedConfig } from "../types";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { buildMechanismCode, javaHeader, UNCALIBRATED_MECHANISM, type ExportMechanism, type WpilibYear } from "./mechanismExport";
@@ -20,7 +20,7 @@ export interface DatasetState {
 }
 
 export interface ModelState {
-  models: Record<string, MultivariateLinearRegression | null>;
+  models: Record<string, PolynomialModel | null>;
   degrees: Record<string, number | null>;
 }
 
@@ -55,28 +55,6 @@ const EMPTY_GRID: SweepGrid = {
   distances: [0, 1], radialVelocities: [0, 1], shotCells: ["0"], cellVelocityMargins: [[0]], cellPitchMargins: [[0]],
 };
 
-// ── Polynomial feature expansion ─────────────────────────────────────────────
-export const getPolynomialFeatures = (
-  d: number,
-  vr: number,
-  degree: number,
-) => {
-  const features: number[] = [];
-  const names: { pD: number; pVR: number }[] = [];
-
-  features.push(1.0);
-  names.push({ pD: 0, pVR: 0 });
-
-  for (let i = 1; i <= degree; i++) {
-    for (let j = 0; j <= i; j++) {
-      const k = i - j;
-      features.push(Math.pow(d, k) * Math.pow(vr, j));
-      names.push({ pD: k, pVR: j });
-    }
-  }
-  return { features, names };
-};
-
 // ── Term builder helpers ──────────────────────────────────────────────────────
 function buildTermString(
   coef: number,
@@ -86,7 +64,8 @@ function buildTermString(
 ): string {
   const abs = Math.abs(coef);
   const sign = coef < 0 ? " -\n                " : isFirst ? "" : " +\n                ";
-  let term = `${sign}(${abs.toFixed(10)}`;
+  // Significant digits, not decimals: d^7 is millions, so its tiny weights still matter
+  let term = `${sign}(${abs.toPrecision(12)}`;
   for (let i = 0; i < pD; i++) term += " * d";
   for (let i = 0; i < pVR; i++) term += " * vr";
   term += ")";
@@ -94,7 +73,7 @@ function buildTermString(
 }
 
 function generateEquation(
-  model: MultivariateLinearRegression | null,
+  model: PolynomialModel | null,
   degree: number | null,
 ): string {
   if (!model || degree === null) return "0.0";
@@ -104,7 +83,7 @@ function generateEquation(
   const terms: string[] = [];
   for (let i = 0; i < weights.length; i++) {
     const coef = weights[i][0];
-    if (Math.abs(coef) < 1e-9) continue;
+    if (coef === 0) continue;
     const { pD, pVR } = names[i];
     terms.push(buildTermString(coef, pD, pVR, terms.length === 0));
   }
@@ -113,7 +92,7 @@ function generateEquation(
 
 // ── Derivative Term Builder ──────────────────────────────────────────────────
 function generateDerivativeEquation(
-  model: MultivariateLinearRegression | null,
+  model: PolynomialModel | null,
   degree: number | null,
   targetVar: 'd' | 'vr'
 ): string {
@@ -138,7 +117,7 @@ function generateDerivativeEquation(
       newPVR = pVR - 1;
     }
 
-    if (Math.abs(derivativeCoef) < 1e-9) continue;
+    if (derivativeCoef === 0) continue;
     terms.push(buildTermString(derivativeCoef, newPD, newPVR, terms.length === 0));
   }
   return terms.length > 0 ? terms.join("") : "0.0";

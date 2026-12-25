@@ -9,43 +9,36 @@ import java.util.List;
 public class PolygonObstacle extends Obstacle {
     private final List<Translation2d> vertices;
 
-    // We use Double objects instead of primitives so they default to 'null' when Gson creates them.
-    // The 'transient' keyword tells Gson to ignore these fields when serializing/deserializing.
-    private transient Double minX, maxX, minY, maxY;
+    private record Bounds(double minX, double maxX, double minY, double maxY) {}
+
+    // Gson skips the constructor, so this is calculated when first needed (transient: Gson leaves it alone). It is set
+    // all at once, because many threads simulate shots around the same obstacle.
+    private transient volatile Bounds bounds;
 
     public PolygonObstacle(String id, String name, List<Translation2d> vertices) {
         super(id, name);
         this.vertices = vertices;
-        ensureBounds();
     }
 
-    /**
-     * Lazy-Initialization: Calculates bounds if they don't exist yet.
-     * This saves us from Gson's constructor bypassing.
-     */
-    private void ensureBounds() {
-        if (minX != null) return; // Already calculated
-
-        minX = Double.MAX_VALUE;
-        maxX = -Double.MAX_VALUE;
-        minY = Double.MAX_VALUE;
-        maxY = -Double.MAX_VALUE;
-
-        if (vertices != null) {
-            for (Translation2d v : vertices) {
-                if (v.getX() < this.minX) this.minX = v.getX();
-                if (v.getX() > this.maxX) this.maxX = v.getX();
-                if (v.getY() < this.minY) this.minY = v.getY();
-                if (v.getY() > this.maxY) this.maxY = v.getY();
+    private Bounds bounds() {
+        Bounds result = this.bounds;
+        if (result == null) {
+            double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
+            for (Translation2d v : this.vertices) {
+                minX = Math.min(minX, v.getX());
+                maxX = Math.max(maxX, v.getX());
+                minY = Math.min(minY, v.getY());
+                maxY = Math.max(maxY, v.getY());
             }
+            result = new Bounds(minX, maxX, minY, maxY);
+            this.bounds = result;
         }
+        return result;
     }
 
     @Override
     public boolean isColliding(Translation2d start, Translation2d end) {
         if (vertices == null || vertices.size() < 3) return false; // Invalid polygon shape
-
-        ensureBounds(); // Ensure our fast-fail box is calculated
 
         // 1. Fast-Fail Bounding Box
         double segMinX = Math.min(start.getX(), end.getX());
@@ -53,7 +46,8 @@ public class PolygonObstacle extends Obstacle {
         double segMinY = Math.min(start.getY(), end.getY());
         double segMaxY = Math.max(start.getY(), end.getY());
 
-        if (segMaxX < minX || segMinX > maxX || segMaxY < minY || segMinY > maxY) {
+        Bounds box = bounds();
+        if (segMaxX < box.minX || segMinX > box.maxX || segMaxY < box.minY || segMinY > box.maxY) {
             return false;
         }
 

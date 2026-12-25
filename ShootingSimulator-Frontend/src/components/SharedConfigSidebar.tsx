@@ -78,9 +78,9 @@ const SHAPE_OPTIONS: { value: ProjectileShape; label: string }[] = [
 ];
 
 const RESOLUTIONS: { value: ResolutionMode; label: string; description: string }[] = [
-  { value: "FAST", label: "Fast", description: "Coarse time step and loose search tolerances. Good for dragging things around." },
+  { value: "FAST", label: "Fast", description: "Loose search tolerances. Good for dragging things around." },
   { value: "BALANCED", label: "Balanced", description: "Recommended. Accurate enough for tuning at interactive speed." },
-  { value: "ACCURATE", label: "Accurate", description: "Fine time step for final numbers. Noticeably slower on sweeps." },
+  { value: "ACCURATE", label: "Accurate", description: "Tight search tolerances for final numbers. Noticeably slower on sweeps." },
   { value: "ORBIT", label: "Orbit", description: "Extreme precision. Very slow; avoid for surface maps." },
 ];
 

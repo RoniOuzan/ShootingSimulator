@@ -118,8 +118,7 @@ public class Calibrator {
     /** Where this shot crosses the landing height at the given exit speed, relative to the mark (m), or NaN. */
     double landing(CalibrationShot shot, double exitSpeed, PhysicalValues flight) {
         Sample hit = solver(shot, flight, 0)
-                .simulateTrajectory(exitSpeed, Rotation2d.fromDegrees(this.mechanism.pitch(shot.hood())), false, false, false)
-                .getHitSample();
+                .simulateHit(exitSpeed, Rotation2d.fromDegrees(this.mechanism.pitch(shot.hood())), false, false);
         return hit == null ? Double.NaN : hit.getPosition().getX();
     }
 

@@ -8,7 +8,6 @@ import com.shooting_simulator.simulation.obstacles.Obstacle;
 import com.shooting_simulator.simulation.records.ShooterState;
 import com.shooting_simulator.simulation.records.TargetConfig;
 import com.shooting_simulator.simulation.resolution.Resolution;
-import com.shooting_simulator.util.math.MathUtil;
 import com.shooting_simulator.util.math.geometry.Rotation2d;
 import com.shooting_simulator.util.math.geometry.Translation2d;
 import lombok.Getter;
@@ -20,6 +19,10 @@ import java.util.List;
 public class TrajectorySolver {
 
     public static final boolean[] SHOT_PHASES = {true, false};
+
+    /** Seconds between the samples of a trajectory. They are only for drawing it: the simulation has its own steps. */
+    public static final double SAMPLE_PERIOD = 0.01;
+    private static final int OBSTACLE_CHECKS = 4; // straight lines a step is split into to check it for obstacles
 
     private final ShooterState state;
     private final TargetConfig target;
@@ -65,95 +68,90 @@ public class TrajectorySolver {
         }
 
         List<Sample> samples = new ArrayList<>();
-        Sample hitSample = null;
+        Sample hitSample = fly(exitVelocity, angle, checkObstacles, isFlat, samples);
+        return new Trajectory(samples, hitSample, this.isInsideTarget(hitSample), new Translation2d(exitVelocity, angle), isFlat);
+    }
 
-        final Translation2d initialShootingVelocity = new Translation2d(exitVelocity, angle);
+    /**
+     * Where and how this shot passes the target, or null if it doesn't. The same as the hit sample of
+     * {@link #simulateTrajectory} without limits, but much faster, because it doesn't keep the path.
+     */
+    public Sample simulateHit(double exitVelocity, Rotation2d angle, boolean checkObstacles, boolean isFlat) {
+        return fly(exitVelocity, angle, checkObstacles, isFlat, null);
+    }
 
-        Translation2d position = this.state.initialPosition();
-        Translation2d velocity = initialShootingVelocity.plus(new Translation2d(this.state.radialVelocity(), 0));
-        samples.add(new Sample(position, velocity, new Translation2d(), 0));
+    /** Flies the shot until it passes the target, or to the floor if its path is wanted. */
+    private Sample fly(double exitVelocity, Rotation2d angle, boolean checkObstacles, boolean isFlat, List<Sample> path) {
+        Flight flight = new Flight(this.aerodynamicsModel, this.resolution.getPeriod(),
+                this.state.initialPosition().getX(), this.state.initialPosition().getY(),
+                exitVelocity * angle.getCos() + this.state.radialVelocity(), exitVelocity * angle.getSin());
+        checkObstacles &= !this.obstacles.isEmpty();
 
-        double time = 0;
-        while (shouldCalculateTrajectory(position)) {
-            Translation2d acceleration = this.aerodynamicsModel.calculateAcceleration(velocity);
+        Sample hit = null;
+        for (; flight.y >= 0; flight.advance()) {
+            double passes = hit != null ? Double.NaN : this.target.axis() == TargetAxis.VERTICAL
+                    ? flight.passesX(this.target.center().getX())
+                    : flight.passesY(this.target.center().getY(), isFlat);
+            // A step can end below the floor, and what it passes there doesn't count
+            if (flight.yAt(passes) < -1e-9) passes = Double.NaN;
+            boolean isPassing = !Double.isNaN(passes);
 
-            // Calculate next position using exact kinematics (matches your quadratic solver)
-            Translation2d nextPosition = position
-                    .plus(velocity.times(this.resolution.getPeriod()))
-                    .plus(acceleration.times(0.5 * this.resolution.getPeriod() * this.resolution.getPeriod()));
-
-            Translation2d nextVelocity = velocity.plus(acceleration.times(this.resolution.getPeriod()));
-
-            // Check for crossing
-            if (isPassedTarget(position, nextPosition, nextVelocity, isFlat)) {
-                // Add the perfect sample and STOP
-                hitSample = calculateLastSample(position, velocity, acceleration, time);
-                samples.add(hitSample);
-
-                // Only stops if vertical because in horizontal it can pass the y twice
-                if (this.target.axis() == TargetAxis.VERTICAL)
-                    break;
+            if (checkObstacles) {
+                double blocked = blockedAt(flight, isPassing ? passes : 1);
+                if (!Double.isNaN(blocked)) {
+                    if (path != null) addSamples(path, flight, blocked);
+                    return hit;
+                }
             }
 
-            if (checkObstacles && isCollidingObstacle(position, nextPosition)) {
-                break;
+            if (isPassing) {
+                hit = sampleAt(flight, passes);
+                if (path == null) return hit;
+                addSamples(path, flight, passes);
+                path.add(hit);
+                // A vertical target ends the flight. A horizontal one lets it fall on, but not through an obstacle
+                if (this.target.axis() == TargetAxis.VERTICAL) return hit;
+                if (checkObstacles && !Double.isNaN(blockedAt(flight, 1))) return hit;
             }
-
-            // Standard update if no crossing
-            position = nextPosition;
-            velocity = nextVelocity;
-            time += this.resolution.getPeriod();
-            samples.add(new Sample(position, velocity, acceleration, time));
+            if (path != null) addSamples(path, flight, 1);
         }
-
-        return new Trajectory(samples, hitSample, this.isInsideTarget(hitSample), initialShootingVelocity, isFlat);
+        return hit;
     }
 
-    private boolean isPassedTarget(Translation2d prev, Translation2d next, Translation2d velocity, boolean isFlat) {
-        if (this.target.axis() == TargetAxis.VERTICAL) {
-            return prev.getX() <= this.target.center().getX() && next.getX() > this.target.center().getX();
+    /** The part of the step at which the shot has run into an obstacle, looking up to {@code end}, or NaN. */
+    private double blockedAt(Flight flight, double end) {
+        Translation2d previous = new Translation2d(flight.x, flight.y);
+        for (int i = 1; i <= OBSTACLE_CHECKS; i++) {
+            double part = end * i / OBSTACLE_CHECKS;
+            Translation2d next = new Translation2d(flight.xAt(part), flight.yAt(part));
+            for (Obstacle obstacle : this.obstacles) {
+                if (obstacle.isColliding(previous, next)) return part;
+            }
+            previous = next;
         }
+        return Double.NaN;
+    }
 
-        if (isFlat) {
-            return velocity.getY() > 0 && prev.getY() <= this.target.center().getY() && next.getY() > this.target.center().getY();
-        } else {
-            return velocity.getY() < 0 && prev.getY() >= this.target.center().getY() && next.getY() < this.target.center().getY();
+    /** Adds the samples of the current step up to {@code end} that the path doesn't have yet, down to the floor. */
+    private void addSamples(List<Sample> path, Flight flight, double end) {
+        // Counted from the last sample, not from a hit in between
+        long next = path.isEmpty() ? 0 : (long) Math.floor(path.get(path.size() - 1).getTime() / SAMPLE_PERIOD + 1e-6) + 1;
+        for (; ; next++) {
+            double part = (next * SAMPLE_PERIOD - flight.time) / this.resolution.getPeriod();
+            if (part >= end - 1e-9) return; // the next step starts there
+            if (!path.isEmpty() && path.get(path.size() - 1).getPosition().getY() < 0) return;
+            path.add(sampleAt(flight, Math.max(0, part)));
         }
     }
 
-    private boolean isCollidingObstacle(Translation2d prev, Translation2d next) {
-        return this.obstacles.parallelStream().anyMatch(obstacle -> obstacle.isColliding(prev, next));
-    }
-
-    private boolean shouldCalculateTrajectory(Translation2d position) {
-        // Keeps the simulation from running forever if it misses the target and falls
-        return position.getY() >= 0;
-    }
-
-    private Sample calculateLastSample(Translation2d position, Translation2d velocity, Translation2d acceleration, double time) {
-        double delta = this.target.axis().getTargetAxis(this.target.center()) - this.target.axis().getTargetAxis(position);
-
-        // Solve: 0.5*a*t^2 + v*t - delta = 0
-        double[] roots = MathUtil.quadraticSolver(0.5 * this.target.axis().getTargetAxis(acceleration), this.target.axis().getTargetAxis(velocity), -delta);
-
-        double exactT = this.resolution.getPeriod(); // fallback
-        if (roots.length == 1) {
-            exactT = roots[0];
-        } else if (roots.length == 2) {
-            // Pick the smallest positive root
-            double t1 = roots[0], t2 = roots[1];
-            if (t1 > 0 && t2 > 0) exactT = Math.min(t1, t2);
-            else exactT = Math.max(t1, t2);
-        }
-
-        // Recalculate exactly AT the crossing time
-        Translation2d exactPosition = position
-                .plus(velocity.times(exactT))
-                .plus(acceleration.times(0.5 * exactT * exactT));
-
-        Translation2d exactVelocity = velocity.plus(acceleration.times(exactT));
-
-        return new Sample(exactPosition, exactVelocity, acceleration, time + exactT);
+    private Sample sampleAt(Flight flight, double part) {
+        double vx = flight.vxAt(part), vy = flight.vyAt(part);
+        double speed = Math.sqrt(vx * vx + vy * vy);
+        return new Sample(
+                new Translation2d(flight.xAt(part), flight.yAt(part)),
+                new Translation2d(vx, vy),
+                new Translation2d(flight.accelerationX(vx, vy, speed), flight.accelerationY(vx, vy, speed)),
+                flight.timeAt(part));
     }
 
     private boolean isInHitAngleRange(Rotation2d angle) {
@@ -187,15 +185,16 @@ public class TrajectorySolver {
     public Trajectory findTrajectoryForAngle(double angle, boolean isFlat, boolean checkLimits) {
         double min = this.physicalValues.minVel;
         double max = this.physicalValues.maxVel;
+        Rotation2d pitch = Rotation2d.fromDegrees(angle);
 
         while (max - min > this.resolution.getVelocity()) {
             double mid = (min + max) / 2.0;
-            Trajectory trajectory = this.simulateTrajectory(mid, Rotation2d.fromDegrees(angle), checkLimits, true, isFlat);
+            Sample hit = this.simulateHit(mid, pitch, true, isFlat);
 
-            if (!trajectory.isReachedTargetHeight()) {
+            if (hit == null) {
                 min = mid;
             } else {
-                boolean overshot = this.target.axis().getErrorAxis(trajectory.getHitSample().getPosition()) > this.target.axis().getErrorAxis(this.target.center());
+                boolean overshot = this.target.axis().getErrorAxis(hit.getPosition()) > this.target.axis().getErrorAxis(this.target.center());
 
                 if (isFlat) {
                     if (overshot) min = mid;
@@ -215,12 +214,12 @@ public class TrajectorySolver {
 
         while (max - min > this.resolution.getAngle()) {
             double mid = (min + max) / 2.0;
-            Trajectory trajectory = this.simulateTrajectory(velocity, Rotation2d.fromDegrees(mid), false, isFlat);
+            Sample hit = this.simulateHit(velocity, Rotation2d.fromDegrees(mid), false, isFlat);
 
-            if (!trajectory.isReachedTargetHeight()) {
+            if (hit == null) {
                 min = mid;
             } else {
-                boolean overshot = this.target.axis().getErrorAxis(trajectory.getHitSample().getPosition()) > this.target.axis().getErrorAxis(this.target.center());
+                boolean overshot = this.target.axis().getErrorAxis(hit.getPosition()) > this.target.axis().getErrorAxis(this.target.center());
 
                 if (isFlat) {
                     // Flat arc (usually < 45 deg): Increasing angle INCREASES distance.
@@ -260,7 +259,6 @@ public class TrajectorySolver {
     }
 
     public boolean canReachTarget(double velocity, double angle, boolean isFlat) {
-        Trajectory trajectory = this.simulateTrajectory(velocity, Rotation2d.fromDegrees(angle), false, isFlat);
-        return trajectory.isReachedTargetHeight();
+        return this.simulateHit(velocity, Rotation2d.fromDegrees(angle), false, isFlat) != null;
     }
 }

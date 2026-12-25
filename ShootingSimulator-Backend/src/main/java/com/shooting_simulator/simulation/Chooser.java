@@ -4,6 +4,7 @@ import com.shooting_simulator.simulation.obstacles.Obstacle;
 import com.shooting_simulator.simulation.physics.TrajectorySolver;
 import com.shooting_simulator.simulation.records.CostWeights;
 import com.shooting_simulator.simulation.records.PhysicalValues;
+import com.shooting_simulator.simulation.records.Sample;
 import com.shooting_simulator.simulation.records.TargetConfig;
 import com.shooting_simulator.simulation.resolution.Resolution;
 import com.shooting_simulator.util.math.geometry.Rotation2d;
@@ -144,11 +145,11 @@ public abstract class Chooser {
 
         for (double pitchError : new double[]{-this.physicalValues.angleError, this.physicalValues.angleError}) {
             for (double velocityError : new double[]{-this.physicalValues.velocityError, this.physicalValues.velocityError}) {
-                Trajectory shot = solver.simulateTrajectory(
+                Sample hit = solver.simulateHit(
                         speed + dVelocity + velocityError,
                         Rotation2d.fromDegrees(pitch + dPitch + pitchError),
-                        false, true, best.isFlat());
-                if (!this.target.isScored(shot.getHitSample())) {
+                        true, best.isFlat());
+                if (!this.target.isScored(hit)) {
                     return false;
                 }
             }

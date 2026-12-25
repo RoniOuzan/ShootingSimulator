@@ -121,16 +121,16 @@ class ChooserTest {
     @ParameterizedTest(name = "{0} at d={1} m, vr={2} m/s")
     @CsvSource({
             // type,  d,  vr,   pitch°,  speed m/s, flight s
-            "CENTER,  2,  0,    68.6662, 6.6332, 0.8799",
-            "CENTER,  4,  0,    60.8408, 8.0570, 1.1115",
-            "CENTER,  6,  0,    56.4820, 9.4047, 1.2981",
-            "CENTER,  4,  1.5,  70.9800, 7.4425, 1.1116",
-            "CENTER,  4,  -1.5, 52.3624, 8.8854, 1.1116",
-            "OPTIMAL, 2,  0,    68.6303, 6.6293, 0.8782",
-            "OPTIMAL, 4,  0,    58.2828, 7.9431, 1.0402",
-            "OPTIMAL, 6,  0,    52.8312, 9.2756, 1.1947",
-            "OPTIMAL, 4,  1.5,  68.0700, 7.2488, 1.0316",
-            "OPTIMAL, 4,  -1.5, 50.5807, 8.8360, 1.0583",
+            "CENTER,  2,  0,    68.6775, 6.6295, 0.8802",
+            "CENTER,  4,  0,    60.8548, 8.0519, 1.1120",
+            "CENTER,  6,  0,    56.4820, 9.3959, 1.2982",
+            "CENTER,  4,  1.5,  71.0034, 7.4374, 1.1120",
+            "CENTER,  4,  -1.5, 52.3705, 8.8795, 1.1120",
+            "OPTIMAL, 2,  0,    68.6468, 6.6259, 0.8787",
+            "OPTIMAL, 4,  0,    58.3051, 7.9379, 1.0409",
+            "OPTIMAL, 6,  0,    52.8532, 9.2680, 1.1954",
+            "OPTIMAL, 4,  1.5,  68.1010, 7.2442, 1.0323",
+            "OPTIMAL, 4,  -1.5, 50.5987, 8.8305, 1.0590",
     })
     void bestShotMatchesGoldenValues(SimulationType type, double distance, double radialVelocity,
                                      double pitch, double speed, double flightTime) {
