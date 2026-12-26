@@ -188,7 +188,7 @@ export default function SurfaceSweepCharts({
 
   return (
     <div>
-      {validation.overall && (
+      {(validation.normal || validation.min || validation.max) && (
         <AccuracyPanel validation={validation} models={models} />
       )}
       <div className="surface-grid">
@@ -245,10 +245,10 @@ const QUALITY_TONE: Record<string, string> = {
   "#ff5252": "var(--status-bad)",
 };
 
-function worstQuality(metrics: Record<string, { maxError: string } | undefined>) {
+function worstQuality(metrics: RegimeValidation["metrics"]) {
   let worst = "#00e676";
   for (const key of VAR_KEYS) {
-    const color = getQualityColor(key, parseFloat(metrics[key]?.maxError || "0"));
+    const color = getQualityColor(key, parseFloat(metrics[key]?.error || "0"));
     if (color === "#ff5252") worst = "#ff5252";
     else if (color === "#ffd740" && worst !== "#ff5252") worst = "#ffd740";
   }
@@ -256,22 +256,20 @@ function worstQuality(metrics: Record<string, { maxError: string } | undefined>)
 }
 
 function AccuracyPanel({ validation, models }: { validation: ValidationResult; models: any }) {
-  const { overall } = validation;
-  if (!overall) return null;
-  const worst = worstQuality(overall);
-
   const regimes: { label: string; data: RegimeValidation | null; model: ModelState | null }[] = [
     { label: "Free pitch", data: validation.normal, model: models.normal },
     { label: "At min pitch", data: validation.min, model: models.min },
     { label: "At max pitch", data: validation.max, model: models.max },
   ];
+  const found = regimes.flatMap((r) => (r.data ? [worstQuality(r.data.metrics)] : []));
+  const worst = ["#ff5252", "#ffd740"].find((color) => found.includes(color)) ?? "#00e676";
 
   return (
     <section className="accuracy">
       <div className="accuracy-head">
         <span className="quality-dot" style={{ background: QUALITY_TONE[worst] }} />
         <h3 className="panel-title">Polynomial fit accuracy</h3>
-        <span className="panel-sub">{QUALITY_LABEL[worst]} · max error and R² per output</span>
+        <span className="panel-sub">{QUALITY_LABEL[worst]} · where the robot may shoot, 99% of points are within the error shown</span>
       </div>
 
       <div className="accuracy-scroll">
@@ -297,12 +295,12 @@ function AccuracyPanel({ validation, models }: { validation: ValidationResult; m
                     const m = r.data?.metrics[key];
                     if (!m || !r.model) return <td key={r.label} className="na">—</td>;
                     const deg = r.model.degrees[key];
-                    const tone = QUALITY_TONE[getQualityColor(key, parseFloat(m.maxError))];
+                    const tone = QUALITY_TONE[getQualityColor(key, parseFloat(m.error))];
                     return (
-                      <td key={r.label} title={`RMSE ${m.rmse}${config.unit}`}>
+                      <td key={r.label} title={`Worst point ${m.maxError}${config.unit}, RMSE ${m.rmse}${config.unit}`}>
                         <span className="cell">
                           <span className="quality-dot" style={{ background: tone }} />
-                          <b>{m.maxError}{config.unit}</b>
+                          <b>{m.error}{config.unit}</b>
                           <span className="r2">{m.r2}%</span>
                           <span className="deg">{deg === null ? "const" : `d${deg}`}</span>
                         </span>

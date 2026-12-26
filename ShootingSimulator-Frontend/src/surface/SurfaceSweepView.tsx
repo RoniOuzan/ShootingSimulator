@@ -22,6 +22,8 @@ export interface DataPoint {
   distance: number;
   radialVelocity: number;
   outputs: Record<string, number>;
+  /** The robot may shoot in at least one grid cell around this point. */
+  usable: boolean;
 }
 
 export interface DatasetState {
@@ -31,6 +33,8 @@ export interface DatasetState {
 }
 
 export interface VariableValidation {
+  /** 99% of the points are within this. */
+  error: string;
   maxError: string;
   rmse: string;
   r2: string;
@@ -45,7 +49,6 @@ export interface ValidationResult {
   normal: RegimeValidation | null;
   min: RegimeValidation | null;
   max: RegimeValidation | null;
-  overall: Record<string, VariableValidation> | null;
 }
 
 interface Props {
@@ -60,24 +63,33 @@ interface Props {
   exportMechanism: ExportMechanism | null;
 }
 
-/** Points per term the normal regime's fit needs: with fewer, a high degree follows the points but wiggles between them. */
+const TOLERANCE_KEYS = ["toleranceVelPositive", "toleranceVelNegative", "toleranceAnglePositive", "toleranceAngleNegative"];
+/** The outputs the robot only uses to decide whether to shoot. */
+const SHOT_ONLY_KEYS = [...TOLERANCE_KEYS, "toleranceEllipseAngle"];
+
+/** Points per term a fit needs: with fewer, a high degree follows the points but wiggles between them. */
 const POINTS_PER_TERM = 1.5;
 
-/** Fits every output of one regime. limits: where the pitch must stay past the pivot limit (normal regime). */
+/**
+ * Fits every output of one regime. limits: where the pitch must stay past the pivot limit (normal regime).
+ * The tolerances and their tilt are fitted only to points the robot may shoot from. Next to the last safe shot the
+ * tolerance falls straight to 0, and a polynomial that has to follow that drop is wrong at the good points too.
+ */
 function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max", limits: LimitSample[] = []): ModelState {
   const result: ModelState = { models: {}, degrees: {} };
   if (data.length === 0) return result;
 
+  const usable = data.filter((p) => p.usable);
   for (const key of VAR_KEYS) {
     const config = TARGET_VARIABLES[key];
     const targetDeg = config.degrees[regime];
     
     if (targetDeg !== null) {
+      const points = SHOT_ONLY_KEYS.includes(key) && usable.length >= termCount(1) ? usable : data;
       let safeDeg = targetDeg;
-      const pointsPerTerm = regime === "normal" ? POINTS_PER_TERM : 1;
-      while (safeDeg > 1 && data.length < termCount(safeDeg) * pointsPerTerm) safeDeg--;
+      while (safeDeg > 1 && points.length < termCount(safeDeg) * POINTS_PER_TERM) safeDeg--;
 
-      const samples = data.map((p) => ({ distance: p.distance, radialVelocity: p.radialVelocity, value: p.outputs[key] }));
+      const samples = points.map((p) => ({ distance: p.distance, radialVelocity: p.radialVelocity, value: p.outputs[key] }));
       result.models[key] = config.isBoundaryAxis
         ? fitPolynomialPastLimits(samples, limits, safeDeg)
         : fitPolynomial(samples, safeDeg);
@@ -89,8 +101,6 @@ function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max", limits: 
   }
   return result;
 }
-
-const TOLERANCE_KEYS = ["toleranceVelPositive", "toleranceVelNegative", "toleranceAnglePositive", "toleranceAngleNegative"];
 
 type Regime = "normal" | "min" | "max";
 
@@ -124,6 +134,18 @@ function isShotCell(surfaceData: SweepData, i: number, j: number): boolean {
   const corners = [readPoint(surfaceData, i, j), readPoint(surfaceData, i + 1, j),
     readPoint(surfaceData, i, j + 1), readPoint(surfaceData, i + 1, j + 1)];
   return corners.every(isSafeShot) && isSafeShot(readPoint(surfaceData.cellCenters, i, j));
+}
+
+/** The grid points ("i,j") at a corner of a cell the robot may shoot in. */
+function usablePoints(surfaceData: SweepData): Set<string> {
+  const points = new Set<string>();
+  for (let i = 0; i + 1 < surfaceData.distances.length; i++) {
+    for (let j = 0; j + 1 < surfaceData.radialVels.length; j++) {
+      if (!isShotCell(surfaceData, i, j)) continue;
+      for (const point of [`${i},${j}`, `${i + 1},${j}`, `${i},${j + 1}`, `${i + 1},${j + 1}`]) points.add(point);
+    }
+  }
+  return points;
 }
 
 function predict(modelState: ModelState, key: string, d: number, vr: number): number | null {
@@ -198,18 +220,22 @@ function computeCellMargins(surfaceData: SweepData, models: Record<Regime, Model
   return { velocity, pitch };
 }
 
+/** How far the exported code is from the simulator, at the points of one regime the robot may shoot from. */
 function computeRegimeValidation(
-  data: DataPoint[],
+  allData: DataPoint[],
   modelState: ModelState | null,
+  minAngle: number,
+  maxAngle: number,
   constantBounds: Record<string, number | null> = {}
 ): RegimeValidation | null {
+  const data = allData.filter((p) => p.usable);
   if (!modelState || data.length === 0) return null;
 
   const metrics: Record<string, VariableValidation> = {};
 
   for (const key of VAR_KEYS) {
+    const errors: number[] = [];
     let sumSq = 0;
-    let maxErr = 0;
     let ssTot = 0;
     const mean = data.reduce((s, p) => s + p.outputs[key], 0) / data.length;
 
@@ -226,6 +252,8 @@ function computeRegimeValidation(
         const features = getPolynomialFeatures(p.distance, p.radialVelocity, degree).features;
         const raw = model.predict([features]);
         predicted = raw?.[0]?.[0];
+        // The robot never aims past the pivot limits
+        if (TARGET_VARIABLES[key].isBoundaryAxis) predicted = Math.min(maxAngle, Math.max(minAngle, predicted));
       } else {
         continue;
       }
@@ -236,14 +264,16 @@ function computeRegimeValidation(
       const err = Math.abs(predicted - actual);
       if (!isFinite(err)) continue;
 
-      maxErr = Math.max(maxErr, err);
+      errors.push(err);
       sumSq += err * err;
       ssTot += (actual - mean) ** 2;
     }
 
     const r2 = ssTot === 0 ? 1 : 1 - sumSq / ssTot;
+    errors.sort((a, b) => a - b);
     metrics[key] = {
-      maxError: maxErr.toFixed(3),
+      error: (errors[Math.ceil(errors.length * 0.99) - 1] ?? 0).toFixed(3),
+      maxError: (errors[errors.length - 1] ?? 0).toFixed(3),
       rmse: Math.sqrt(sumSq / data.length).toFixed(3),
       r2: (r2 * 100).toFixed(2),
     };
@@ -277,7 +307,8 @@ export default function SurfaceSweepView({
     if (!surfaceData?.distances || !surfaceData.radialVels) return dataset;
 
     const { distances, radialVels } = surfaceData;
-    
+    const usable = usablePoints(surfaceData);
+
     for (let i = 0; i < distances.length; i++) {
       for (let j = 0; j < radialVels.length; j++) {
         
@@ -293,7 +324,7 @@ export default function SurfaceSweepView({
 
         if (!isValid) continue;
 
-        const point: DataPoint = { distance: distances[i], radialVelocity: radialVels[j], outputs };
+        const point: DataPoint = { distance: distances[i], radialVelocity: radialVels[j], outputs, usable: usable.has(`${i},${j}`) };
         const boundaryVal = outputs[boundaryKey];
 
         if (boundaryVal <= sharedConfig.hardware.minAngle + REGIME_MARGIN) {
@@ -441,49 +472,13 @@ export default function SurfaceSweepView({
   }, [values, surfaceData]);
 
   const validation = useMemo((): ValidationResult => {
-    if (!surfaceData?.distances || !values) {
-      return { normal: null, min: null, max: null, overall: null };
-    }
-
     const { minAngle, maxAngle } = sharedConfig.hardware;
-    
-    const normal = computeRegimeValidation(exportDataset.normal, models.normal);
-    const min = computeRegimeValidation(exportDataset.min, models.min, { [boundaryKey]: minAngle });
-    const max = computeRegimeValidation(exportDataset.max, models.max, { [boundaryKey]: maxAngle });
-
-    const overallMetrics: Record<string, { maxErr: number, sumSq: number, count: number }> = {};
-    for (const key of VAR_KEYS) overallMetrics[key] = { maxErr: 0, sumSq: 0, count: 0 };
-
-    for (let i = 0; i < surfaceData.distances.length; i++) {
-      for (let j = 0; j < surfaceData.radialVels.length; j++) {
-        for (const key of VAR_KEYS) {
-          const pre = values[key][j]?.[i];
-          const act = surfaceData[TARGET_VARIABLES[key].matrixKey]?.[i]?.[j];
-          
-          if (pre != null && act != null && isFinite(pre) && isFinite(act)) {
-            const err = Math.abs(pre - act);
-            overallMetrics[key].maxErr = Math.max(overallMetrics[key].maxErr, err);
-            overallMetrics[key].sumSq += err * err;
-            overallMetrics[key].count++;
-          }
-        }
-      }
-    }
-
-    const overall: Record<string, VariableValidation> = {};
-    for (const key of VAR_KEYS) {
-      const m = overallMetrics[key];
-      if (m.count > 0) {
-        overall[key] = {
-          maxError: m.maxErr.toFixed(3),
-          rmse: Math.sqrt(m.sumSq / m.count).toFixed(3),
-          r2: "0", // R2 is typically calculated per regime, skipped overall for brevity
-        };
-      }
-    }
-
-    return { normal, min, max, overall: Object.keys(overall).length > 0 ? overall : null };
-  }, [exportDataset, models, values, surfaceData, sharedConfig.hardware, boundaryKey]);
+    return {
+      normal: computeRegimeValidation(exportDataset.normal, models.normal, minAngle, maxAngle),
+      min: computeRegimeValidation(exportDataset.min, models.min, minAngle, maxAngle, { [boundaryKey]: minAngle }),
+      max: computeRegimeValidation(exportDataset.max, models.max, minAngle, maxAngle, { [boundaryKey]: maxAngle }),
+    };
+  }, [exportDataset, models, sharedConfig.hardware, boundaryKey]);
 
   const handleCalculate = () => {
     if (!isConnected || isCalculating) return;
