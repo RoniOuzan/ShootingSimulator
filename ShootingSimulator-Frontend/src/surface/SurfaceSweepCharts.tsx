@@ -5,11 +5,12 @@ import {
   type ValidationResult, 
   type RegimeValidation, 
 } from "./SurfaceSweepView";
-import { getQualityColor, TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
+import { getQualityColor, SHOT_ONLY_KEYS, TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
 
 interface SurfaceSweepChartsProps {
   data: any;
-  values: Record<string, number[][]> | null;
+  /** The polynomials, null where the robot never shoots. */
+  values: Record<string, (number | null)[][]> | null;
   residuals: Record<string, (number | null)[][]> | null;
   validation: ValidationResult;
   models: {
@@ -77,11 +78,19 @@ const plotConfig = {
   responsive: true,
 };
 
-const errorColorscale = [
+const ERROR_COLORS: [number, string][] = [
   [0, "#003300"],
   [0.05, "#00aa44"],
   [0.4, "#ffd740"],
   [1, "#ff5252"],
+];
+/** Points without an error, because the robot never shoots there, are drawn grey: just under 0, as a share of the worst error shown. */
+const NO_ERROR = -0.05;
+const NO_ERROR_COLOR = "#4a4a47";
+const ERROR_COLORS_WITH_GREY: [number, string][] = [
+  [0, NO_ERROR_COLOR],
+  [0.04, NO_ERROR_COLOR],
+  ...ERROR_COLORS.map(([share, color]): [number, string] => [(share - NO_ERROR) / (1 - NO_ERROR), color]),
 ];
 
 // Colorscale for the regimes
@@ -114,20 +123,22 @@ export default function SurfaceSweepCharts({
   }
 
   const transposedData = useMemo(() => {
-    const result: Record<string, number[][]> = {};
+    const result: Record<string, (number | null)[][]> = {};
     for (const key of VAR_KEYS) {
       result[key] = [];
       const matrixKey = TARGET_VARIABLES[key].matrixKey;
       for (let j = 0; j < radialVels.length; j++) {
-        const row: number[] = [];
+        const row: (number | null)[] = [];
         for (let i = 0; i < distances.length; i++) {
-          row.push(data[matrixKey]?.[i]?.[j] ?? null);
+          // Next to the last safe shot these fall straight to 0: a wall that means nothing and hides the rest
+          const isMeaningless = SHOT_ONLY_KEYS.includes(key) && values?.[key][j][i] === null;
+          row.push(isMeaningless ? null : data[matrixKey]?.[i]?.[j] ?? null);
         }
         result[key].push(row);
       }
     }
     return result;
-  }, [distances, radialVels, data]);
+  }, [distances, radialVels, data, values]);
 
   // Generate a matrix that identifies which regime every coordinate belongs to
   const regimeMatrix = useMemo(() => {
@@ -143,6 +154,10 @@ export default function SurfaceSweepCharts({
       const row: number[] = [];
       for (let i = 0; i < bValues[j].length; i++) {
         const val = bValues[j][i];
+        if (val === null) {
+          row.push(0.5);
+          continue;
+        }
         
         // Map to 0 (Min), 0.5 (Normal), or 1 (Max) for the custom colorscale
         if (val <= hardware.minAngle + 0.05) row.push(0);
@@ -158,14 +173,13 @@ export default function SurfaceSweepCharts({
     const result: Record<string, string[][]> = {};
     for (const key of VAR_KEYS) {
       const config = TARGET_VARIABLES[key];
-      const safeResiduals = residuals?.[key] || transposedData[key].map(row => row.map(() => 0));
       
       result[key] = transposedData[key].map((row, j) =>
         row.map((zVal, i) => {
           if (zVal === null) return "";
-          const err = safeResiduals[j][i];
-          const errStr = err !== null ? `${err.toFixed(3)}${config.unit}` : "N/A";
-          return `Distance: ${distances[i]}m<br>Radial Vel: ${radialVels[j]}m/s<br>${config.name}: ${zVal.toFixed(2)}${config.unit}<br>Error: ${errStr}`;
+          const err = residuals?.[key][j][i] ?? null;
+          const errStr = err !== null ? `Error: ${err.toFixed(3)}${config.unit}` : "The robot never shoots here";
+          return `Distance: ${distances[i]}m<br>Radial Vel: ${radialVels[j]}m/s<br>${config.name}: ${zVal.toFixed(2)}${config.unit}<br>${errStr}`;
         })
       );
     }
@@ -173,7 +187,7 @@ export default function SurfaceSweepCharts({
   }, [transposedData, residuals, distances, radialVels]);
   
   // Updated trace to accept the regime color matrix
-  const polynomialSurfaceTrace = (z: number[][], name: string, colors: number[][] | null) => ({
+  const polynomialSurfaceTrace = (z: (number | null)[][], name: string, colors: number[][] | null) => ({
     z, x: distances, y: radialVels, type: "surface" as const,
     surfacecolor: colors || undefined,
     colorscale: colors ? regimeColorscale : [[0, "#ffffff"], [1, "#ffffff"]],
@@ -198,25 +212,26 @@ export default function SurfaceSweepCharts({
       <div className="surface-grid">
         {VAR_KEYS.map((key) => {
           const config = TARGET_VARIABLES[key];
+          const hasGrey = !SHOT_ONLY_KEYS.includes(key);
           return (
             <section key={key} className="view-panel">
               <header className="panel-header">
                 <h3 className="panel-title">{config.name}</h3>
-                <span className="panel-sub">solid: simulated, coloured by fit error · mesh: polynomial</span>
+                <span className="panel-sub">colour: fit error · mesh: polynomial{hasGrey && " · grey: never shoots"}</span>
               </header>
               <Plot
                 data={[
                   {
                     z: transposedData[key],
-                    surfacecolor: residuals?.[key] || undefined,
+                    surfacecolor: residuals?.[key].map((row) => row.map((err) => err ?? NO_ERROR * config.thresholds.acceptable)),
                     text: hoverTexts[key],
                     hoverinfo: "text",
-                    cmin: 0,
+                    cmin: hasGrey ? NO_ERROR * config.thresholds.acceptable : 0,
                     cmax: config.thresholds.acceptable, 
                     x: distances,
                     y: radialVels,
                     type: "surface",
-                    colorscale: errorColorscale,
+                    colorscale: hasGrey ? ERROR_COLORS_WITH_GREY : ERROR_COLORS,
                     name: "Simulated",
                     colorbar: { title: { text: `Error (${config.unit})`, side: "right" }, thickness: 12, len: 0.7, tickfont: { color: "#a3a29a", size: 10 } },
                     hovertemplate: "%{text}<extra></extra>",

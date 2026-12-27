@@ -8,9 +8,9 @@ import CodeExporter, {
   type SweepGrid,
 } from "./CodeExporter";
 import type { ExportMechanism } from "./mechanismExport";
-import { fitPolynomial, fitPolynomialPastLimits, getPolynomialFeatures, termCount, type LimitSample } from "./polynomialFit";
+import { fitPolynomial, fitPolynomialPastLimits, getPolynomialFeatures, termCount, type FitSample, type LimitSample } from "./polynomialFit";
 import SurfaceSweepCharts from "./SurfaceSweepCharts";
-import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
+import { SHOT_ONLY_KEYS, TARGET_VARIABLES, TOLERANCE_KEYS, VAR_KEYS } from "./shooterConfig";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
 import { Play } from "../components/Icons";
 import StaleNote from "../components/StaleNote";
@@ -65,19 +65,47 @@ interface Props {
   exportMechanism: ExportMechanism | null;
 }
 
-const TOLERANCE_KEYS = ["toleranceVelPositive", "toleranceVelNegative", "toleranceAnglePositive", "toleranceAngleNegative"];
-/** The outputs the robot only uses to decide whether to shoot. */
-const SHOT_ONLY_KEYS = [...TOLERANCE_KEYS, "toleranceEllipseAngle"];
-
 /** Points per term a fit needs: with fewer, a high degree follows the points but wiggles between them. */
 const POINTS_PER_TERM = 1.5;
 
+/** What the pitch has to get right, besides the points it is fitted to. */
+interface PitchGoal {
+  /** Where it must stay past the pivot limit. */
+  limits: LimitSample[];
+  /** The simulator's pitch everywhere the robot may shoot, also between the grid points. */
+  checks: FitSample[];
+  minAngle: number;
+  maxAngle: number;
+}
+
 /**
- * Fits every output of one regime. limits: where the pitch must stay past the pivot limit (normal regime).
+ * Keeping the pitch past the pivot limits can bend a curve of one degree a lot, everywhere, and hardly touch one of
+ * the next degree. Which one differs per surface, so this tries them all and keeps the most accurate.
+ */
+function fitPitch(samples: FitSample[], degrees: number[], { limits, checks, minAngle, maxAngle }: PitchGoal) {
+  const fits = degrees.map((degree) => {
+    const model = fitPolynomialPastLimits(samples, limits, degree);
+    const errors = checks.map(({ distance, radialVelocity, value }) => {
+      const pitch = model.predict([getPolynomialFeatures(distance, radialVelocity, degree).features])[0][0];
+      return Math.abs(Math.min(maxAngle, Math.max(minAngle, pitch)) - value);
+    });
+    return { model, degree, error: withinShare(errors, 0.99) };
+  });
+  return fits.reduce((best, fit) => (fit.error < best.error ? fit : best));
+}
+
+/** The value this share of the values stays within. */
+function withinShare(values: number[], share: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.ceil(sorted.length * share) - 1] ?? 0;
+}
+
+/**
+ * Fits every output of one regime. goal: only for the normal regime, the one with a pitch to fit.
  * The tolerances and their tilt are fitted only to points the robot may shoot from. Next to the last safe shot the
  * tolerance falls straight to 0, and a polynomial that has to follow that drop is wrong at the good points too.
  */
-function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max", limits: LimitSample[] = []): ModelState {
+function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max", goal?: PitchGoal): ModelState {
   const result: ModelState = { models: {}, degrees: {} };
   if (data.length === 0) return result;
 
@@ -88,14 +116,21 @@ function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max", limits: 
     
     if (targetDeg !== null) {
       const points = SHOT_ONLY_KEYS.includes(key) && usable.length >= termCount(1) ? usable : data;
+      const hasPointsFor = (degree: number) => points.length >= termCount(degree) * POINTS_PER_TERM;
       let safeDeg = targetDeg;
-      while (safeDeg > 1 && points.length < termCount(safeDeg) * POINTS_PER_TERM) safeDeg--;
+      while (safeDeg > 1 && !hasPointsFor(safeDeg)) safeDeg--;
 
       const samples = points.map((p) => ({ distance: p.distance, radialVelocity: p.radialVelocity, value: p.outputs[key] }));
-      result.models[key] = config.isBoundaryAxis
-        ? fitPolynomialPastLimits(samples, limits, safeDeg)
-        : fitPolynomial(samples, safeDeg);
-      result.degrees[key] = safeDeg;
+      if (config.isBoundaryAxis && goal) {
+        const degrees = [safeDeg];
+        for (let d = safeDeg + 1; d <= (config.tryDegreesUpTo ?? 0) && hasPointsFor(d); d++) degrees.push(d);
+        const { model, degree } = fitPitch(samples, degrees, goal);
+        result.models[key] = model;
+        result.degrees[key] = degree;
+      } else {
+        result.models[key] = fitPolynomial(samples, safeDeg);
+        result.degrees[key] = safeDeg;
+      }
     } else {
       result.models[key] = null;
       result.degrees[key] = null;
@@ -148,6 +183,17 @@ function usablePoints(surfaceData: SweepData): Set<string> {
     }
   }
   return points;
+}
+
+/** The simulator's pitch at every grid point and cell centre the robot may shoot from. */
+function usablePitches(surfaceData: SweepData, dataset: DatasetState): FitSample[] {
+  const checks = [...dataset.normal, ...dataset.min, ...dataset.max].filter((p) => p.usable)
+    .map((p) => ({ distance: p.distance, radialVelocity: p.radialVelocity, value: p.outputs.angle }));
+  const centers = surfaceData.cellCenters;
+  centers?.distances.forEach((distance, i) => centers.radialVels.forEach((radialVelocity, j) => {
+    if (isShotCell(surfaceData, i, j)) checks.push({ distance, radialVelocity, value: readPoint(centers, i, j)!.angle });
+  }));
+  return checks;
 }
 
 function predict(modelState: ModelState, key: string, d: number, vr: number): number | null {
@@ -272,10 +318,9 @@ function computeRegimeValidation(
     }
 
     const r2 = ssTot === 0 ? 1 : 1 - sumSq / ssTot;
-    errors.sort((a, b) => a - b);
     metrics[key] = {
-      error: (errors[Math.ceil(errors.length * 0.99) - 1] ?? 0).toFixed(3),
-      maxError: (errors[errors.length - 1] ?? 0).toFixed(3),
+      error: withinShare(errors, 0.99).toFixed(3),
+      maxError: withinShare(errors, 1).toFixed(3),
       rmse: Math.sqrt(sumSq / data.length).toFixed(3),
       r2: (r2 * 100).toFixed(2),
     };
@@ -356,12 +401,15 @@ export default function SurfaceSweepView({
     const atLimit = (points: DataPoint[], limit: number, side: "min" | "max"): LimitSample[] =>
       points.map((p) => ({ distance: p.distance, radialVelocity: p.radialVelocity, limit, side }));
     return {
-      normal: fitRegime(exportDataset.normal, "normal",
-        [...atLimit(exportDataset.min, minAngle, "min"), ...atLimit(exportDataset.max, maxAngle, "max")]),
+      normal: fitRegime(exportDataset.normal, "normal", {
+        limits: [...atLimit(exportDataset.min, minAngle, "min"), ...atLimit(exportDataset.max, maxAngle, "max")],
+        checks: usablePitches(surfaceData, exportDataset),
+        minAngle, maxAngle,
+      }),
       min: fitRegime(exportDataset.min, "min"),
       max: fitRegime(exportDataset.max, "max"),
     };
-  }, [exportDataset, sharedConfig.hardware]);
+  }, [surfaceData, exportDataset, sharedConfig.hardware]);
 
   // The sweep grid the polynomials were fitted on, which of its cells the robot may shoot in, and each cell's
   // measured fit error. Read from the data, not the sliders, which may have moved since the sweep ran.
@@ -378,59 +426,39 @@ export default function SurfaceSweepView({
     };
   }, [surfaceData, models, sharedConfig.hardware]);
 
+  // What the exported polynomials say, only where the robot may shoot (null elsewhere). Further out they run off to
+  // hundreds of m/s, which would squash everything else in the graphs flat.
   const values = useMemo(() => {
     if (!models.normal || !surfaceData?.distances?.length) return null;
     
-    const result: Record<string, number[][]> = {};
+    const usable = usablePoints(surfaceData);
+    const result: Record<string, (number | null)[][]> = {};
     for (const key of VAR_KEYS) result[key] = [];
 
     const { minAngle, maxAngle } = sharedConfig.hardware;
 
     for (let j = 0; j < surfaceData.radialVels.length; j++) {
-      const rows: Record<string, number[]> = {};
+      const rows: Record<string, (number | null)[]> = {};
       for (const key of VAR_KEYS) rows[key] = [];
 
       for (let i = 0; i < surfaceData.distances.length; i++) {
         const d = surfaceData.distances[i];
         const vr = surfaceData.radialVels[j];
         
-        const boundaryMatrix = surfaceData[TARGET_VARIABLES[boundaryKey].matrixKey];
-        const actualBoundary = boundaryMatrix?.[i]?.[j] ?? null;
+        if (!usable.has(`${i},${j}`)) {
+          for (const key of VAR_KEYS) rows[key].push(null);
+          continue;
+        }
 
+        const actualBoundary = surfaceData[TARGET_VARIABLES[boundaryKey].matrixKey][i][j];
         let regimeModel = models.normal;
-        let cBounds: Record<string, number | null> = {};
-
-        if (actualBoundary !== null) {
-          // We have real simulated data here
-          if (actualBoundary <= minAngle + REGIME_MARGIN) {
-            regimeModel = models.min;
-            cBounds[boundaryKey] = minAngle;
-          } else if (actualBoundary >= maxAngle - REGIME_MARGIN) {
-            regimeModel = models.max;
-            cBounds[boundaryKey] = maxAngle;
-          }
-        } else {
-          // THE FIX: We have no simulated data here. We must predict the normal 
-          // boundary first to check if we are extrapolating into a clamped regime!
-          try {
-            const normalDeg = models.normal.degrees[boundaryKey];
-            const normalMod = models.normal.models[boundaryKey];
-            
-            if (normalDeg !== null && normalMod) {
-              const f = getPolynomialFeatures(d, vr, normalDeg).features;
-              const normalBoundaryPred = normalMod.predict([f])[0][0];
-
-              if (normalBoundaryPred <= minAngle) {
-                regimeModel = models.min;
-                cBounds[boundaryKey] = minAngle;
-              } else if (normalBoundaryPred >= maxAngle) {
-                regimeModel = models.max;
-                cBounds[boundaryKey] = maxAngle;
-              }
-            }
-          } catch {
-            // Failsafe: remain in normal regime if prediction fails
-          }
+        const cBounds: Record<string, number | null> = {};
+        if (actualBoundary <= minAngle + REGIME_MARGIN) {
+          regimeModel = models.min;
+          cBounds[boundaryKey] = minAngle;
+        } else if (actualBoundary >= maxAngle - REGIME_MARGIN) {
+          regimeModel = models.max;
+          cBounds[boundaryKey] = maxAngle;
         }
 
         // Generate the final values for all variables
