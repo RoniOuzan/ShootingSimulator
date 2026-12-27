@@ -188,12 +188,24 @@
 @media (max-width: 1100px) {
   .quick-view {
     grid-template-columns: minmax(0, 1fr);
+    /* Or a short screen would squeeze the picture instead of scrolling */
+    grid-auto-rows: max-content;
     gap: 12px;
     padding: 12px;
     padding-bottom: max(24px, env(safe-area-inset-bottom));
   }
 
+  /* The picture right under the distance: dragging the dot in it must not hide the numbers */
+  .quick-column {
+    display: contents;
+  }
+
+  .quick-options,
+  .quick-setup {
+    order: 1;
+  }
+
   .quick-canvas {
-    height: 240px;
+    height: 280px;
   }
 }

@@ -1,0 +1,184 @@
+.phone-tabs {
+  position: relative;
+  flex-shrink: 0;
+  z-index: 60;
+}
+
+.phone-bar {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 8px 6px 9px;
+  background: var(--bg-raised);
+  /* A lit top edge and a shadow on the page, so the bar sits above it */
+  box-shadow:
+    inset 0 1px 0 var(--border-strong),
+    0 -10px 24px rgba(0, 0, 0, 0.35);
+}
+
+.phone-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  transition: color var(--dur-med) ease;
+}
+
+.phone-tab-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 32px;
+  transition: transform var(--dur-med) var(--ease-out);
+}
+
+/* The selected tab's pill grows out of the icon */
+.phone-tab-icon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  opacity: 0;
+  transform: scaleX(0.4);
+  transition:
+    transform var(--dur-slow) var(--ease-out),
+    opacity var(--dur-med) ease;
+}
+
+.phone-tab-icon svg {
+  position: relative;
+}
+
+.phone-tab:active .phone-tab-icon {
+  transform: scale(0.92);
+}
+
+.phone-tab[aria-expanded="true"],
+.phone-tab[aria-current="page"] {
+  color: var(--text-primary);
+}
+
+.phone-tab[aria-current="page"] {
+  --icon-fill: rgba(245, 212, 9, 0.28);
+  font-weight: 600;
+}
+
+.phone-tab[aria-current="page"] .phone-tab-icon {
+  color: var(--accent-team);
+}
+
+.phone-tab[aria-current="page"] .phone-tab-icon::before {
+  opacity: 1;
+  transform: none;
+}
+
+.phone-tab:focus-visible {
+  outline: none;
+}
+
+.phone-tab:focus-visible .phone-tab-icon {
+  outline: 2px solid var(--accent-team);
+  outline-offset: 1px;
+  border-radius: var(--radius-pill);
+}
+
+/* ---------- Behind "More" ---------- */
+.phone-sheet {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  padding: 10px 10px 8px;
+  background: var(--bg-raised);
+  border-radius: 20px 20px 0 0;
+  box-shadow:
+    inset 0 1px 0 var(--border-strong),
+    var(--shadow-pop);
+  animation: phone-sheet-in var(--dur-slow) var(--ease-out);
+}
+
+@keyframes phone-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+.phone-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px;
+  background: none;
+  border: none;
+  border-radius: 14px;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.phone-sheet-row:active {
+  background: var(--bg-hover);
+}
+
+.phone-sheet-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
+.phone-sheet-row[aria-current="page"] .phone-sheet-icon {
+  --icon-fill: rgba(245, 212, 9, 0.28);
+  background: var(--accent-soft);
+  color: var(--accent-team);
+}
+
+.phone-sheet-label,
+.phone-sheet-about {
+  display: block;
+}
+
+.phone-sheet-label {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.phone-sheet-about {
+  font-size: 0.8rem;
+  color: var(--text-tertiary);
+}
+
+.phone-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  animation: phone-backdrop-in var(--dur-med) ease;
+}
+
+@keyframes phone-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}

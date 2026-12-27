@@ -4,6 +4,7 @@ import SimulationTypeToggle from "../components/SimulationTypeToggle";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { toHoodAndWheel, type ExportMechanism } from "../surface/mechanismExport";
 import { parseVelocityVector, type SharedConfig, type SimulationType, type Trajectory } from "../types";
+import { TouchHint } from "../visualizer/CanvasHints";
 import { TrajectoryCanvas } from "../visualizer/TrajectoryCanvas";
 import "./QuickShot.css";
 
@@ -143,6 +144,7 @@ export default function QuickShotView({ isConnected, result, sendMessage, shared
           </div>
         </section>
         <p className="quick-setup">
+          <TouchHint canMoveTarget={false} />{" "}
           Target {target.center.y} m high, shooter {origin.initialY} m high, pitch {hardware.minAngle}–{hardware.maxAngle}°,
           exit speed {hardware.minVel}–{hardware.maxVel} m/s. Change these in Settings.
         </p>

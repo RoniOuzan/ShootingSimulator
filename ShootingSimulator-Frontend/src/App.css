@@ -433,6 +433,34 @@
   inset: 0;
 }
 
+/* Over the top right corner, right of the target, where the paths don't go */
+.canvas-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+}
+
+@media (pointer: coarse) {
+  .canvas-tools .btn-secondary {
+    justify-content: center;
+    min-width: 40px;
+    height: 40px;
+    touch-action: manipulation;
+  }
+}
+
+.touch-hint {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .touch-hint {
+    display: inline;
+  }
+}
+
 .graph-frame {
   position: relative;
   flex: 1;
@@ -1109,7 +1137,12 @@
   }
 }
 
+/* The width is also PHONE in App.tsx: the tabs move to the bottom (PhoneTabs) */
 @media (max-width: 700px) {
+  .brand {
+    display: flex;
+  }
+
   .charts-header {
     flex-wrap: wrap;
   }

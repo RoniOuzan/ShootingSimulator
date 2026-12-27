@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { parseVelocityVector, type SharedConfig, type SimulationResults } from "../types";
 import CostChart from "./CostChart";
@@ -6,7 +6,7 @@ import RobustnessChart from "./RobustnessChart";
 import TrajectorySidebar from "./TrajectorySidebar";
 import { TrajectoryCanvas } from "./TrajectoryCanvas";
 import ToleranceGraph from "../optimal/ToleranceGraph";
-import CanvasControls from "./CanvasControls";
+import CanvasHints from "./CanvasHints";
 
 interface Props {
   isConnected: boolean;
@@ -40,8 +40,6 @@ export default function TrajectoryVisualizer({
   );
   const [isLockedY, setIsLockedY] = usePersistedState("traj_lockY", false);
 
-  // The canvas frames the shot by itself until you zoom or pan; a new key starts it over
-  const [viewKey, setViewKey] = useState(0);
 
   const lastSendTime = useRef<number>(0);
   const sendTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -91,13 +89,12 @@ export default function TrajectoryVisualizer({
               Aims at the target centre and re-solves on every change.
             </span>
           </div>
-          <CanvasControls onReset={() => setViewKey((key) => key + 1)} />
+          <CanvasHints />
         </div>
 
         <section className="view-panel flush canvas">
           <div className="canvas-frame">
           <TrajectoryCanvas
-            key={viewKey}
             initialX={initialX}
             setInitialX={setInitialX}
             sharedConfig={sharedConfig}
