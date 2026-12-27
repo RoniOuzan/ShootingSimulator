@@ -14,6 +14,7 @@ import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
 import { Play } from "../components/Icons";
 import StaleNote from "../components/StaleNote";
+import { SOLVES_HERE } from "../solver/solver";
 
 // ── Configuration Constants ──────────────────────────────────────────────────
 export const REGIME_MARGIN = 0.05;
@@ -523,6 +524,7 @@ export default function SurfaceSweepView({
             <h2 className="view-title">Surface map</h2>
             <span className="view-meta">
               Solves every distance × radial velocity pair, fits polynomials, and exports them as robot code.
+              {SOLVES_HERE && " This can take many minutes on a phone: the PC app is much faster."}
             </span>
           </div>
           <button

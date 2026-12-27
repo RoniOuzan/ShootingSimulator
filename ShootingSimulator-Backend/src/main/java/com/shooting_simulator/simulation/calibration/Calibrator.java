@@ -12,13 +12,13 @@ import com.shooting_simulator.simulation.resolution.CenterResolution;
 import com.shooting_simulator.simulation.resolution.Resolution;
 import com.shooting_simulator.util.math.geometry.Rotation2d;
 import com.shooting_simulator.util.math.geometry.Translation2d;
+import com.shooting_simulator.util.Parallel;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.function.ToDoubleFunction;
-import java.util.stream.IntStream;
 
 /**
  * Fits the shooter to real shots.
@@ -276,7 +276,7 @@ public class Calibrator {
     private List<Fit> search(double[] drags, double[] lifts) {
         List<double[]> combos = new ArrayList<>();
         for (double d : drags) for (double l : lifts) combos.add(new double[]{d, l});
-        return new ArrayList<>(IntStream.range(0, combos.size()).parallel()
+        return new ArrayList<>(Parallel.range(combos.size())
                 .mapToObj(i -> fit(combos.get(i)[0], combos.get(i)[1]))
                 .toList());
     }

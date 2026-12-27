@@ -1,12 +1,9 @@
 package com.shooting_simulator.json;
 
-import com.shooting_simulator.SimulatorServer;
 import com.shooting_simulator.simulation.Trajectory;
 import com.shooting_simulator.util.json.JsonUtil;
-import org.java_websocket.WebSocket;
 import org.junit.jupiter.api.Test;
 
-import java.net.InetSocketAddress;
 import java.util.List;
 
 import static com.shooting_simulator.TestFixtures.*;
@@ -43,10 +40,10 @@ class SurfacePacketTest {
     @Test
     void sweepUsesTheShooterHeightFromTheConfig() {
         SurfacePacket packet = JsonUtil.fromJson(FRONTEND_REQUEST, SurfacePacket.class);
-        CapturingServer server = new CapturingServer();
-        packet.handle(null, server);
+        CapturedReplies replies = new CapturedReplies();
+        packet.handle(replies);
 
-        SurfacePacket.SurfacePayload result = server.result;
+        SurfacePacket.SurfacePayload result = replies.result;
         assertNotNull(result, "the sweep must send surfaceResults");
         assertEquals(List.of(2.0, 4.0, 6.0), result.distances());
         assertEquals(List.of(-2.0, 0.0, 2.0), result.radialVels());
@@ -67,17 +64,17 @@ class SurfacePacketTest {
     void sweepsReachTheEndOfTheirRange() {
         String request = FRONTEND_REQUEST.replaceAll("\"sweepBounds\": \\{[^}]*}",
                 "\"sweepBounds\": { \"minDist\": 1, \"maxDist\": 6, \"distStep\": 0.2, \"minRadialVel\": 0, \"maxRadialVel\": 0.6, \"radialVelStep\": 0.2 }");
-        CapturingServer server = new CapturingServer();
+        CapturedReplies replies = new CapturedReplies();
 
-        JsonUtil.fromJson(request, SurfacePacket.class).handle(null, server);
-        assertEquals(26, server.result.distances().size());
-        assertEquals(6.0, server.result.distances().get(25));
-        assertEquals(List.of(0.0, 0.2, 0.4, 0.6), server.result.radialVels());
+        JsonUtil.fromJson(request, SurfacePacket.class).handle(replies);
+        assertEquals(26, replies.result.distances().size());
+        assertEquals(6.0, replies.result.distances().get(25));
+        assertEquals(List.of(0.0, 0.2, 0.4, 0.6), replies.result.radialVels());
 
-        JsonUtil.fromJson(request, SweepPacket.class).handle(null, server);
-        assertEquals(26, server.sweepResult.data().size());
-        assertEquals(6.0, server.sweepResult.data().get(25).distanceX());
-        assertEquals("the settings it was made with", server.sweepResult.settings());
+        JsonUtil.fromJson(request, SweepPacket.class).handle(replies);
+        assertEquals(26, replies.sweepResult.data().size());
+        assertEquals(6.0, replies.sweepResult.data().get(25).distanceX());
+        assertEquals("the settings it was made with", replies.sweepResult.settings());
     }
 
     private static void assertMatchesSimulator(SurfacePacket.SurfacePayload result) {
@@ -97,20 +94,16 @@ class SurfacePacketTest {
     }
 
     /** Captures the reply instead of sending it over a socket. Never started, so it opens no port. */
-    private static class CapturingServer extends SimulatorServer {
+    private static class CapturedReplies implements ReplySender {
         SurfacePacket.SurfacePayload result;
         SweepPacket.SweepPayload sweepResult;
 
-        CapturingServer() {
-            super(new InetSocketAddress("localhost", 0));
-        }
-
         @Override
-        public void sendPacket(WebSocket conn, String type, Object dataPayload) {
+        public void send(String type, Object payload) {
             if (type.equals("surfaceResults")) {
-                result = (SurfacePacket.SurfacePayload) dataPayload;
+                result = (SurfacePacket.SurfacePayload) payload;
             } else if (type.equals("sweepResults")) {
-                sweepResult = (SweepPacket.SweepPayload) dataPayload;
+                sweepResult = (SweepPacket.SweepPayload) payload;
             }
         }
     }

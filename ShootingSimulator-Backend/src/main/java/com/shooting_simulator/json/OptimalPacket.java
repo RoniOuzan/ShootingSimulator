@@ -1,6 +1,5 @@
 package com.shooting_simulator.json;
 
-import com.shooting_simulator.SimulatorServer;
 import com.shooting_simulator.simulation.*;
 import com.shooting_simulator.simulation.optimal.TrajectoryCouple;
 import com.shooting_simulator.simulation.optimal.TrajectoryOptimalChooser;
@@ -9,7 +8,6 @@ import com.shooting_simulator.simulation.records.CostWeights;
 import com.shooting_simulator.simulation.records.PhysicalValues;
 import com.shooting_simulator.simulation.records.TargetConfig;
 import com.shooting_simulator.simulation.resolution.OptimalResolution;
-import org.java_websocket.WebSocket;
 
 import java.util.List;
 
@@ -28,7 +26,7 @@ public class OptimalPacket implements DataPacket {
     public String resolutionMode;
 
     @Override
-    public void handle(WebSocket conn, SimulatorServer server) {
+    public void handle(ReplySender replies) {
         TrajectoryOptimalChooser chooser = new TrajectoryOptimalChooser(
                 this.origin.getState(this.initialX),
                 this.target,
@@ -45,7 +43,7 @@ public class OptimalPacket implements DataPacket {
         ResultsPayload payload = new ResultsPayload(
                 trajectories, chooser.getBestTrajectory(), chooser.getErrorRoom(), chooser.calculatePitchScores());
 
-        server.sendPacket(conn, "optimalResults", payload);
+        replies.send("optimalResults", payload);
     }
 
     private record ResultsPayload(

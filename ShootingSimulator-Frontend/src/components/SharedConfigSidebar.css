@@ -476,3 +476,15 @@
   background: rgba(239, 106, 94, 0.06);
   border-color: rgba(239, 106, 94, 0.25);
 }
+
+.settings-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 16px 0;
+}
+
+.settings-link .field-note {
+  flex-basis: 100%;
+  margin: 0;
+}

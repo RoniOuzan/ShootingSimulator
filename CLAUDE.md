@@ -18,6 +18,7 @@ Everything is driven from the frontend folder (Windows; the launcher calls `mvnw
 cd ShootingSimulator-Frontend
 npm run app          # the app, same as Start-App.bat: builds what changed, then runs the one jar
 npm run dev          # for editing: Vite + a solver that restarts on .java changes, opens the browser
+npm run build:phone  # the phone version, into dist-phone/ (npm run dev:phone tries it on port 5174)
 npm start            # Vite only (http://localhost:5173)
 npm run build        # tsc -b && vite build (this is the type check)
 npm run lint         # eslint
@@ -54,6 +55,7 @@ cd ShootingSimulator-Backend
 - `ShooterMechanismTest`: the exported hood/wheel conversion must be the same shot as its `ShootingPreset`, its feedforward must match finite differences (including the efficiency's slope), and its sensor-based `willHitTarget` must agree with the physical one.
 - `ShotLoggerTest`: runs the exported `ShotLogger` on `FakeFlywheel`, a made-up robot whose wheel is slowed by every ball and measured with noise: every shot logged once with the right values, none logged when only the setpoint changes. `CalibratorTest` also runs the whole chain, from logged shots to the calibration.
 - `SidewaysDrivingTest`: fires the exported code's shots in its own 3D flight (the simulator is a side view) while the robot also drives sideways: they must land where the shot without sideways motion does, and `willHitTarget` may only say shoot when the ball scores.
+- `JsonTest`: every request and reply is the same through the browser's `web/Json` as through Gson.
 - `AppTest`: when the app stops by itself, and that the page server serves only the page's files.
 - `TestFixtures` holds the shared config, mirroring the frontend's `DEFAULT_CONFIG`.
 
@@ -65,9 +67,10 @@ The frontend has no tests.
 
 The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every message in both directions is `{ type, data }` (`json/BasePacket`).
 
-- `SimulatorServer.onMessage` sends each message to a thread pool; `PacketHandler` maps `type` to a `DataPacket` class, Gson-deserializes `data` into it, and calls `packet.handle(conn, server)`. The handler replies with `server.sendPacket(conn, type, payload)`.
+- `SimulatorServer.onMessage` sends each message to a thread pool; `PacketHandler` maps `type` to a `DataPacket` class, Gson-deserializes `data` into it, and calls `packet.handle(replies)`. The handler replies with `replies.send(type, payload)` (`ReplySender`), so it does not know whether it runs on a PC or in a browser.
 - Incoming types → reply types:
   - `calculate` (SimulatorPacket) → `results`
+  - `quickShot` (QuickShotPacket) → `quickShotResults` (only the best shot, for the Quick shot tab)
   - `optimal` (OptimalPacket) → `optimalResults`
   - `sweep` (SweepPacket) → `sweepResults`
   - `surface` (SurfacePacket) → `surfaceResults`
@@ -76,6 +79,7 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
   - Long sweeps also stream `progress` (`{progress, eta}`).
 - To add a request type, write a `DataPacket` in `json/`, register it in `PacketHandler.packetTypes`, and handle its reply type in `App.tsx` `onmessage`. Any non-`progress` reply clears the "calculating" state.
 - Packet fields are public and filled by Gson by name, so the JSON keys the frontend sends (built from `SharedConfig` in `types.ts`) must match the Java field and record-component names exactly. Enum-like values (`resolutionMode`, `simulationType`, `axis`, `shape`) are sent as strings and parsed with `valueOf`.
+- **In the browser** (`web/`, for phones): `mvnw process-classes -Pweb` turns the same packets and solver into JavaScript with TeaVM (`target/web/solver.js`, entry `WebSolver.handle`). TeaVM has no reflection for records, so `web/Json` replaces Gson there, and a class outside the packages listed in `WebReflection` loses its fields. TeaVM lacks some of Java's library, which only its build reports: use `Parallel.range` instead of `IntStream.parallel()`.
 - Gson customizations live in `util/json/JsonUtil`: polymorphic `Obstacle` (`ObstacleDeserializer` → `CircleObstacle`/`PolygonObstacle`), the `Map<Translation2d, Double>` serializer, and NaN/Infinity serialization.
 
 ### Simulation core (`simulation/`)
@@ -109,11 +113,14 @@ The export has a WPILib 2026/2027 switch (`export_wpilibYear` in localStorage, d
 
 ### Frontend layout
 
-- `App.tsx` owns the socket, all result state, and `SharedConfig` (persisted to localStorage through `usePersistedState`). A ring's unset inner radius is filled in there (`innerRadiusOf`), so the sidebar and every request use the same one. Changing `DEFAULT_CONFIG` has no effect for users who already have a saved config until they press reset in the sidebar.
+- `App.tsx` owns the connection to the solver (`solver/useSolver`), all result state, and `SharedConfig` (persisted to localStorage through `usePersistedState`). A ring's unset inner radius is filled in there (`innerRadiusOf`), so the sidebar and every request use the same one. Changing `DEFAULT_CONFIG` has no effect for users who already have a saved config until they press reset in the sidebar.
 - The Surface tab fits and exports with the settings that came back with the surface, never the current sidebar: new pivot or flywheel limits on an old fit would be wrong robot code. When they differ, it and the Distance sweep show a `StaleNote`.
 - `TrajectoryCanvas` frames the shooter, target and best path by itself (`fitView`) until the user zooms or pans; the parent resets it with a new `key`. The shooter's x is negative in the data and shown as a distance (`DistanceSlider`).
+- **Phone version**: the same page built with `--mode phone` (`SOLVES_HERE`), which needs no computer. `solver/useSolver` connects to the WebSocket on a PC, and to `solver.js` (TeaVM) in a worker on a phone; sweeps and surfaces get a second worker so a shot can be solved meanwhile. The `phone()` plugin in `vite.config.ts` adds `solver.js`, the `phone/` folder (icons, manifest) and `sw.js`, which keeps every file on the phone for use without internet. An update is used only after every open page is closed, because the tabs are loaded lazily and an open page still needs its old files. Its paths must stay relative: it is not at the top of its website. `.github/workflows/phone.yml` puts it on GitHub Pages on every push to main.
+- **Settings link** (`share/settingsLink.ts`): each device saves its own settings, so "Copy link for phone" puts the config, calibration and aim mode after the `#` of the phone page's address (`PHONE_PAGE`). Anyone can write such a link, so `checkConfig` copies only known fields of the right type: add new settings there too, or the link drops them.
 - Below 1100 px (`NARROW` in `App.tsx` and the media query in `App.css`, keep them equal) each tab is one scrolling column and the configuration is a drawer.
 - `SharedConfigSidebar` edits the config shared by all the tabs. Each tab view builds its own request payload from it:
+  - `quick/` → `quickShot` (the Quick shot tab, made for phones; shares the distance and aim mode with the other tabs, asks one question at a time and dims the numbers until they are for the distance shown)
   - `visualizer/` → `calculate`
   - `optimal/` → `optimal`
   - `shots/` → `shotTest` (the Shot test tab: animates both modes' shots on one clock; `shotTest.ts` holds the timing, scales and the verdict, which calls a gap luck unless the shots only one mode scored are clearly uneven)

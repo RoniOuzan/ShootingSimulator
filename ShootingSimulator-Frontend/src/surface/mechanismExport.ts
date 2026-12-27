@@ -35,6 +35,14 @@ export const UNCALIBRATED_MECHANISM: ExportMechanism = {
   source: null,
 };
 
+/** The same conversion as the generated ShooterMechanism.hoodDegrees and wheelSurfaceSpeed. */
+export function toHoodAndWheel(m: ExportMechanism, pitch: number, exitSpeed: number) {
+  const hood = (pitch - m.pitchAtZero) / m.pitchPerHoodDegree;
+  const calibratedHood = Math.max(m.minHood, Math.min(m.maxHood, hood));
+  const efficiency = m.efficiencyAtRef + m.efficiencyPerHoodDegree * (calibratedHood - m.hoodRef);
+  return { hood, wheel: exitSpeed / efficiency, isCalibratedThere: hood === calibratedHood };
+}
+
 /** The WPILib season the robot project is on. */
 export type WpilibYear = "2026" | "2027";
 

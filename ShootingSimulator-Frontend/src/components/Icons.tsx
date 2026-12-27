@@ -87,3 +87,9 @@ export const Trajectory = (p: IconProps) => (
     <circle cx="13.2" cy="5" r="1.2" fill="currentColor" stroke="none" />
   </Svg>
 );
+
+export const Link = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6.5 9.5l3-3M7 4.5l1.3-1.3a3 3 0 014.3 4.3L11.5 9M9 11.5l-1.3 1.3a3 3 0 01-4.3-4.3L4.5 7" />
+  </Svg>
+);

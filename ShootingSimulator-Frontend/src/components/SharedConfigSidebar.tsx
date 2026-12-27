@@ -11,6 +11,7 @@ import ControlSlider from "./ControlSlider";
 import "./SharedConfigSidebar.css";
 import ObstacleManagingModel from "./ObstacleManagingModel";
 import Section from "./Section";
+import SettingsLinkButtons from "../share/SettingsLinkButtons";
 import { Close, Edit, PanelLeft, Reset } from "./Icons";
 
 interface Props {
@@ -597,6 +598,8 @@ export default function SharedConfigSidebar({
               </ul>
             )}
           </Section>
+
+          <SettingsLinkButtons />
 
           <button
             className="reset-config-btn"

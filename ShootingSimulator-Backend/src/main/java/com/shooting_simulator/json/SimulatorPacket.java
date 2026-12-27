@@ -10,9 +10,7 @@ import com.shooting_simulator.simulation.records.PhysicalValues;
 import com.shooting_simulator.simulation.records.TargetConfig;
 import com.shooting_simulator.simulation.resolution.CenterResolution;
 import lombok.AllArgsConstructor;
-import org.java_websocket.WebSocket;
 
-import com.shooting_simulator.SimulatorServer;
 import com.shooting_simulator.util.math.geometry.Translation2d;
 
 public class SimulatorPacket implements DataPacket {
@@ -30,7 +28,7 @@ public class SimulatorPacket implements DataPacket {
     public String resolutionMode;
 
     @Override
-    public void handle(WebSocket conn, SimulatorServer server) {
+    public void handle(ReplySender replies) {
         TrajectoryCenterChooser chooser = new TrajectoryCenterChooser(
                 this.origin.getState(this.initialX),
                 this.target,
@@ -58,7 +56,7 @@ public class SimulatorPacket implements DataPacket {
         ResultsPayload payload = new ResultsPayload(downsampledTrajectories, chooser.getCloseTrajectories(), chooser.getFarTrajectories(), best, downsampledRobustness, chooser.getCostSweep());
 
         // Send the results back to the React client that requested it!
-        server.sendPacket(conn, "results", payload);
+        replies.send("results", payload);
     }
 
     @SuppressWarnings("unused")

@@ -1,11 +1,9 @@
 package com.shooting_simulator.json;
 
-import com.shooting_simulator.SimulatorServer;
 import com.shooting_simulator.simulation.calibration.CalibrationShot;
 import com.shooting_simulator.simulation.calibration.Calibrator;
 import com.shooting_simulator.simulation.calibration.Mechanism;
 import com.shooting_simulator.simulation.records.PhysicalValues;
-import org.java_websocket.WebSocket;
 
 import java.util.List;
 
@@ -25,12 +23,12 @@ public class CalibratePacket implements DataPacket {
     public boolean fitLift;
 
     @Override
-    public void handle(WebSocket conn, SimulatorServer server) {
+    public void handle(ReplySender replies) {
         try {
             Calibrator calibrator = new Calibrator(this.origin.initialY(), this.landingHeight, this.physicalValues, this.mechanism, this.shots);
-            server.sendPacket(conn, "calibrationResults", new Reply(calibrator.calibrate(this.fitDrag, this.fitLift), null));
+            replies.send("calibrationResults", new Reply(calibrator.calibrate(this.fitDrag, this.fitLift), null));
         } catch (RuntimeException e) {
-            server.sendPacket(conn, "calibrationResults", new Reply(null, e.getMessage()));
+            replies.send("calibrationResults", new Reply(null, e.getMessage()));
         }
     }
 

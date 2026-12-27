@@ -1,15 +1,12 @@
 package com.shooting_simulator.json;
 
-import com.shooting_simulator.SimulatorServer;
 import com.shooting_simulator.simulation.ShotTest;
 import com.shooting_simulator.simulation.Trajectory;
 import com.shooting_simulator.util.json.JsonUtil;
-import org.java_websocket.WebSocket;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Objects;
 
@@ -46,10 +43,10 @@ class ShotTestPacketTest {
     }
 
     private static ShotTestPacket.ShotTestPayload run(ShotTestPacket packet) {
-        CapturingServer server = new CapturingServer();
-        packet.handle(null, server);
-        assertNotNull(server.result, "must send shotTestResults");
-        return server.result;
+        CapturedReplies replies = new CapturedReplies();
+        packet.handle(replies);
+        assertNotNull(replies.result, "must send shotTestResults");
+        return replies.result;
     }
 
     @ParameterizedTest(name = "{0} m, {1}, obstacle {2}")
@@ -129,17 +126,13 @@ class ShotTestPacketTest {
     }
 
     /** Captures the reply instead of sending it over a socket. Never started, so it opens no port. */
-    private static class CapturingServer extends SimulatorServer {
+    private static class CapturedReplies implements ReplySender {
         ShotTestPacket.ShotTestPayload result;
 
-        CapturingServer() {
-            super(new InetSocketAddress("localhost", 0));
-        }
-
         @Override
-        public void sendPacket(WebSocket conn, String type, Object dataPayload) {
+        public void send(String type, Object payload) {
             if (type.equals("shotTestResults")) {
-                result = (ShotTestPacket.ShotTestPayload) dataPayload;
+                result = (ShotTestPacket.ShotTestPayload) payload;
             }
         }
     }

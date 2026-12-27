@@ -19,8 +19,7 @@ public class SimulatorServer extends WebSocketServer {
 
     private final ExecutorService calculationPool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
 
-    // Pass 'this' so the handler knows about the server
-    private final PacketHandler packetHandler = new PacketHandler(this);
+    private final PacketHandler packetHandler = new PacketHandler();
 
     public SimulatorServer(InetSocketAddress address) {
         super(address);
@@ -42,7 +41,7 @@ public class SimulatorServer extends WebSocketServer {
     public void onMessage(WebSocket conn, String message) {
         calculationPool.submit(() -> {
             try {
-                this.packetHandler.handlePacket(conn, message);
+                this.packetHandler.handlePacket(message, (type, payload) -> sendPacket(conn, type, payload));
             } catch (Exception e) {
                 System.err.println("Failed to parse/process message: " + message);
                 e.printStackTrace();
