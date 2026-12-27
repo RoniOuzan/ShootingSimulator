@@ -14,7 +14,7 @@ export default function DistanceSlider({ initialX, setInitialX, disabled, hint }
     <ControlSlider
       label="To the target"
       value={Math.abs(initialX)}
-      min={0} max={20} step={0.1}
+      min={0} max={20} step={0.05}
       unit="m"
       disabled={disabled}
       hint={hint}

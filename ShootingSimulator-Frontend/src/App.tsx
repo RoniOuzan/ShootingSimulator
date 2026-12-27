@@ -3,11 +3,11 @@ import { PanelLeft, Trajectory } from "./components/Icons";
 import { CalibrationIcon, LiveIcon, OptimalIcon, QuickIcon, SurfaceIcon, SweepIcon, TestIcon } from "./components/TabIcons";
 import PhoneTabs, { type Tab } from "./components/PhoneTabs";
 import "./App.css";
-import QuickShotView, { type QuickShot } from "./quick/QuickShotView";
+import QuickShotView from "./quick/QuickShotView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { usePersistedState } from "./hooks/usePersistedState";
-import { innerRadiusOf, type OptimalResults, type SharedConfig, type SimulationResults } from "./types";
+import { innerRadiusOf, type OptimalResults, type SharedConfig, type SimulationResults, type SimulationType, type SolvedShot } from "./types";
 import type { ShotTestResults } from "./shots/shotTest";
 import type { ExportMechanism } from "./surface/mechanismExport";
 import type { CalibrationReply } from "./calibration/calibration";
@@ -75,7 +75,8 @@ export default function App() {
     robustnessData: [],
     costData: [],
   });
-  const [quickShot, setQuickShot] = useState<QuickShot | null>(null);
+  // The newest best shot of each aim mode, for every tab that follows the sliders
+  const [shots, setShots] = useState<Partial<Record<SimulationType, SolvedShot>>>({});
   const [sweepResults, setSweepResults] = useState<any[]>([]);
   const [surfaceResults, setSurfaceResults] = useState<any>({});
   const [calibrationReply, setCalibrationReply] = useState<CalibrationReply | null>(null);
@@ -105,6 +106,13 @@ export default function App() {
       return;
     }
 
+    // Many a second while a slider moves: the solve time in the header would only flicker
+    if (message.type === "quickShotResults") {
+      const { simulationType } = JSON.parse(message.data.settings);
+      setShots((shots) => ({ ...shots, [simulationType]: message.data }));
+      return;
+    }
+
     const duration = Math.round(performance.now() - startTimeRef.current);
     setIsCalculating(false);
     setCalcProgress(0);
@@ -112,6 +120,7 @@ export default function App() {
 
     if (message.type === "results") {
       setSimulatorResults({
+        settings: message.data.settings,
         trajectories: message.data.trajectories || [],
         closeTrajectories: message.data.closeTrajectories || [],
         farTrajectories: message.data.farTrajectories || [],
@@ -120,14 +129,13 @@ export default function App() {
         robustnessData: message.data.robustnessData || [],
         costData: message.data.costData || [],
       });
-    } else if (message.type === "quickShotResults") {
-      setQuickShot(message.data);
     } else if (message.type === "sweepResults") {
       setSweepResults(message.data || []);
     } else if (message.type === "surfaceResults") {
       setSurfaceResults(message.data || {});
     } else if (message.type === "optimalResults") {
       setOptimalResults({
+        settings: message.data.settings,
         trajectories: message.data.trajectories || [],
         bestTrajectory: message.data.bestTrajectory || null,
         errorRoom: message.data.errorRoom || null,
@@ -305,7 +313,7 @@ export default function App() {
             {activeTab === "quick" && (
               <QuickShotView
                 isConnected={isConnected}
-                result={quickShot}
+                shots={shots}
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}
@@ -316,7 +324,7 @@ export default function App() {
               <TrajectoryVisualizer
                 isConnected={isConnected}
                 results={simulatorResults}
-                isCalculating={isCalculating}
+                shot={shots.CENTER}
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}
@@ -349,7 +357,7 @@ export default function App() {
               <OptimalShotView
                 isConnected={isConnected}
                 results={optimalResults}
-                isCalculating={isCalculating}
+                shot={shots.OPTIMAL}
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}

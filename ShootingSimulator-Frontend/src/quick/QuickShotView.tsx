@@ -1,22 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import ControlSlider from "../components/ControlSlider";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
 import { usePersistedState } from "../hooks/usePersistedState";
+import { useBestShot } from "../solver/useNewestAnswer";
 import { toHoodAndWheel, type ExportMechanism } from "../surface/mechanismExport";
-import { parseVelocityVector, type SharedConfig, type SimulationType, type Trajectory } from "../types";
+import { parseVelocityVector, type SharedConfig, type SimulationType, type SolvedShot, type Trajectory } from "../types";
 import { TouchHint } from "../visualizer/CanvasHints";
 import { TrajectoryCanvas } from "../visualizer/TrajectoryCanvas";
 import "./QuickShot.css";
 
-export interface QuickShot {
-  /** What it was solved for, as it was sent. */
-  settings: string;
-  best?: Trajectory | null;
-}
-
 interface Props {
   isConnected: boolean;
-  result: QuickShot | null;
+  shots: Partial<Record<SimulationType, SolvedShot>>;
   sendMessage: (payload: any, showTime?: boolean) => void;
   sharedConfig: SharedConfig;
   updateConfig: <K extends keyof SharedConfig>(section: K, updates: Partial<SharedConfig[K]>) => void;
@@ -25,56 +20,29 @@ interface Props {
 
 const MIN_DISTANCE = 0.5;
 const MAX_DISTANCE = 15;
+/** What a press of + or − moves. The slider is finer, so the path does not jump. */
 const STEP = 0.1;
-/** An answer that takes longer than this is not coming. */
-const GIVE_UP_MS = 4000;
+const SLIDER_STEP = 0.05;
 
 const clampDistance = (d: number) => Math.round(Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, d)) * 100) / 100;
 
 /** How to shoot from one distance: the numbers to set the shooter to, big enough to read at arm's length. */
-export default function QuickShotView({ isConnected, result, sendMessage, sharedConfig, updateConfig, mechanism }: Props) {
+export default function QuickShotView({ isConnected, shots, sendMessage, sharedConfig, updateConfig, mechanism }: Props) {
   // The same place and aim mode as the other tabs
   const [initialX, setInitialX] = usePersistedState("traj_initialX", -4.0);
   const [simulationType, setSimulationType] = usePersistedState<SimulationType>("sweep_simulationType", "CENTER");
   const distance = clampDistance(Math.abs(initialX));
   const setDistance = (d: number) => setInitialX(-clampDistance(d));
 
-  const settings = useMemo(
-    () => JSON.stringify({ ...sharedConfig, simulationType, initialX: -distance }),
-    [sharedConfig, simulationType, distance],
-  );
-  const isCurrent = result?.settings === settings;
-
-  // One question at a time, always about the newest settings: dragging never builds up a queue
-  const asked = useRef<{ settings: string; at: number } | null>(null);
-  useEffect(() => {
-    if (!isConnected) asked.current = null;
-    if (!isConnected || isCurrent) return;
-    const ask = () => {
-      asked.current = { settings, at: performance.now() };
-      const request = JSON.parse(settings);
-      sendMessage(
-        { type: "quickShot", data: { ...request, physicalValues: { ...request.hardware, ...request.aerodynamics }, settings } },
-        true,
-      );
-    };
-    const waiting = asked.current !== null && asked.current.settings !== result?.settings;
-    if (!waiting) {
-      ask();
-      return;
-    }
-    const retry = setTimeout(ask, Math.max(0, asked.current!.at + GIVE_UP_MS - performance.now()));
-    return () => clearTimeout(retry);
-  }, [isConnected, isCurrent, result, settings, sendMessage]);
-
-  const best = result?.best ?? null;
+  const shot = shots[simulationType];
+  const { best, isCurrent } = useBestShot({ sharedConfig, simulationType, initialX: -distance, shot, isConnected, sendMessage });
   const { target, hardware, origin } = sharedConfig;
 
   return (
     <div className="quick-view">
       <div className="quick-column">
         <section className={`quick-answer ${isCurrent ? "" : "solving"} ${mechanism ? "calibrated" : ""}`} aria-label="Best shot" aria-busy={!isCurrent}>
-          {result === null ? (
+          {shot === undefined ? (
             <div className="quick-none">{isConnected ? "Solving…" : "Waiting for the solver…"}</div>
           ) : best ? (
             <Answer shot={best} mechanism={mechanism} />
@@ -101,7 +69,7 @@ export default function QuickShotView({ isConnected, result, sendMessage, shared
             className="slider-range quick-range"
             min={MIN_DISTANCE}
             max={MAX_DISTANCE}
-            step={STEP}
+            step={SLIDER_STEP}
             value={distance}
             onChange={(e) => setDistance(Number(e.target.value))}
             aria-label="Distance to the target"
@@ -135,7 +103,7 @@ export default function QuickShotView({ isConnected, result, sendMessage, shared
               setInitialX={(x) => setDistance(Math.abs(x))}
               sharedConfig={sharedConfig}
               updateConfig={updateConfig}
-              trajectoryGroups={[{ trajectories: best && isCurrent ? [best] : [], color: "#f5d409", lineWidth: 3 }]}
+              trajectoryGroups={[{ trajectories: best ? [best] : [], color: "#f5d409", lineWidth: 3 }]}
               bestTrajectory={best}
               isLockedY
               isLockedOriginX={false}

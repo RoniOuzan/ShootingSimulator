@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
 import { usePersistedState } from "../hooks/usePersistedState";
-import { parseVelocityVector, type SharedConfig, type SimulationResults } from "../types";
+import { parseVelocityVector, type SharedConfig, type SimulationResults, type SolvedShot } from "../types";
+import { useBestShot, useCharts } from "../solver/useNewestAnswer";
 import CostChart from "./CostChart";
 import RobustnessChart from "./RobustnessChart";
 import TrajectorySidebar from "./TrajectorySidebar";
@@ -10,8 +10,8 @@ import CanvasHints from "./CanvasHints";
 
 interface Props {
   isConnected: boolean;
-  isCalculating: boolean;
   results: SimulationResults;
+  shot: SolvedShot | undefined;
   sendMessage: (payload: any, showTime?: boolean) => void;
   sharedConfig: SharedConfig;
   updateConfig: <K extends keyof SharedConfig>(
@@ -22,8 +22,8 @@ interface Props {
 
 export default function TrajectoryVisualizer({
   isConnected,
-  isCalculating,
   results,
+  shot,
   sendMessage,
   sharedConfig,
   updateConfig,
@@ -40,44 +40,8 @@ export default function TrajectoryVisualizer({
   );
   const [isLockedY, setIsLockedY] = usePersistedState("traj_lockY", false);
 
-
-  const lastSendTime = useRef<number>(0);
-  const sendTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // --- Throttled Calculation Sender ---
-  useEffect(() => {
-    if (!isConnected) return;
-
-    const payload = {
-      type: "calculate",
-      data: {
-        ...sharedConfig,
-        initialX: initialX,
-        physicalValues: {
-          ...sharedConfig.hardware,
-          ...sharedConfig.aerodynamics,
-        },
-      },
-    };
-
-    const now = Date.now();
-    const COOLDOWN_MS = 100;
-
-    if (now - lastSendTime.current > COOLDOWN_MS) {
-      sendMessage(payload, true);
-      lastSendTime.current = now;
-      if (sendTimeout.current) clearTimeout(sendTimeout.current);
-    } else {
-      if (sendTimeout.current) clearTimeout(sendTimeout.current);
-      sendTimeout.current = setTimeout(
-        () => {
-          sendMessage(payload, true);
-          lastSendTime.current = Date.now();
-        },
-        COOLDOWN_MS - (now - lastSendTime.current),
-      );
-    }
-  }, [isConnected, sharedConfig, sendMessage, initialX]);
+  const { settings, best } = useBestShot({ sharedConfig, simulationType: "CENTER", initialX, shot, isConnected, sendMessage });
+  const isChartCurrent = useCharts({ type: "calculate", settings, answered: results.settings, isConnected, sendMessage });
 
   return (
     <div className="sweep-view">
@@ -101,17 +65,18 @@ export default function TrajectoryVisualizer({
             updateConfig={updateConfig}
             trajectoryGroups={[
               {
-                trajectories: results.trajectories,
+                // Without the charts these are still another place's
+                trajectories: isChartCurrent ? results.trajectories : [],
                 color: "rgba(238, 237, 232, 0.09)",
                 lineWidth: 1.5,
               },
               {
-                trajectories: results.bestTrajectory ? [results.bestTrajectory] : [],
+                trajectories: best ? [best] : [],
                 color: "#f5d409",
                 lineWidth: 3,
               },
             ]}
-            bestTrajectory={results.bestTrajectory}
+            bestTrajectory={best}
             isLockedY={isLockedY}
             isLockedOriginX={isLockedOriginX}
             isLockedOriginY={isLockedOriginY}
@@ -119,7 +84,7 @@ export default function TrajectoryVisualizer({
           </div>
         </section>
 
-        <div className="panel-row">
+        <div className={`panel-row ${isChartCurrent ? "" : "outdated"}`}>
           <section className="view-panel">
             <header className="panel-header">
               <h3 className="panel-title">Robustness by pitch</h3>
@@ -146,7 +111,7 @@ export default function TrajectoryVisualizer({
           </section>
         </div>
 
-        <section className="view-panel tall">
+        <section className={`view-panel tall ${isChartCurrent ? "" : "outdated"}`}>
           <header className="panel-header">
             <h3 className="panel-title">Tolerance basin and ellipse fit</h3>
             <span className="panel-sub">velocity × pitch combinations that still score</span>
@@ -164,8 +129,8 @@ export default function TrajectoryVisualizer({
       </div>
 
       <TrajectorySidebar
-        status={!isConnected ? "offline" : isCalculating ? "solving" : "ready"}
-        bestTrajectory={results.bestTrajectory}
+        status={!isConnected ? "offline" : shot ? "ready" : "solving"}
+        bestTrajectory={best}
         amountOfTrajectories={results.trajectories.length}
         initialX={initialX}
         setInitialX={setInitialX}

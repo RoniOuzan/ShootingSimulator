@@ -2,24 +2,28 @@ import type { Solver, SolverHandlers } from "./solver";
 
 export type WorkerReply = { kind: "ready" } | { kind: "reply"; message: string } | { kind: "done" } | { kind: "failed"; error: string };
 
-/** These take long, so they get a worker of their own: a shot can still be solved while a surface map runs. */
-const LONG = new Set(["sweep", "surface", "calibrate"]);
+/**
+ * Which worker solves what. A worker does one thing at a time, so the shot that follows a slider has its own: the
+ * charts and the sweeps, which take seconds on a phone, never hold it up.
+ */
+const workerFor = (type: string) =>
+  type === "quickShot" ? "shot" : ["sweep", "surface", "calibrate"].includes(type) ? "sweeps" : "charts";
 
 /** The same solver, turned into JavaScript (the backend's web/WebSolver), in workers so the page stays smooth. */
 export function connectBrowserSolver(handlers: SolverHandlers): Solver {
-  let long: Solver | null = null;
-  const shots = startWorker(handlers);
+  const workers = new Map<string, Solver>([["shot", startWorker(handlers)]]);
 
   return {
     send: (payload) => {
-      if (!LONG.has((payload as Request).type)) return shots.send(payload);
-      long ??= startWorker({ ...handlers, onReady: () => {} });
-      return long.send(payload);
+      const name = workerFor((payload as Request).type);
+      let worker = workers.get(name);
+      if (!worker) {
+        worker = startWorker({ ...handlers, onReady: () => {} });
+        workers.set(name, worker);
+      }
+      return worker.send(payload);
     },
-    close: () => {
-      shots.close();
-      long?.close();
-    },
+    close: () => workers.forEach((worker) => worker.close()),
   };
 }
 

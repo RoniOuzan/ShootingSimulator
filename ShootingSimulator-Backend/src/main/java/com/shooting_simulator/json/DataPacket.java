@@ -13,6 +13,11 @@ public interface DataPacket {
         return new Trajectory(decimate(t.getSamples(), 5), t.getHitSample(), t.isHitTarget(), t.getInitialShootingVelocity(), t.isFlat());
     }
 
+    /** The same trajectory without its samples, which are most of a reply: for a shot that is only a point in a chart. */
+    default Trajectory withoutPath(Trajectory t) {
+        return new Trajectory(List.of(), t.getHitSample(), t.isHitTarget(), t.getInitialShootingVelocity(), t.isFlat());
+    }
+
     default <T> List<T> decimate(List<T> list, int stride) {
         if (list == null || list.isEmpty()) return list;
         List<T> decimated = new ArrayList<>();

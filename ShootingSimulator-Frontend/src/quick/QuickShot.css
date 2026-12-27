@@ -34,13 +34,14 @@
   min-height: 282px;
 }
 
-/* The numbers shown are still the last distance's */
-.quick-answer.solving .stat-value {
-  color: var(--text-tertiary);
-}
-
+/* The numbers shown are still the last distance's. Not dimmed when the next ones come right away, or they would flicker. */
 .quick-answer .stat-value {
   transition: color var(--dur-fast) ease;
+}
+
+.quick-answer.solving .stat-value {
+  color: var(--text-tertiary);
+  transition-delay: 150ms;
 }
 
 .quick-main {

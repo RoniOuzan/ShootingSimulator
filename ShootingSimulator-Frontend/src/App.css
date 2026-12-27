@@ -422,6 +422,18 @@
   min-height: 0;
 }
 
+/* Charts of the settings before the slider moved: they catch up when it stops. The delay keeps a single step from flashing. */
+.panel-row,
+.view-panel.tall {
+  transition: opacity var(--dur-fast) ease;
+}
+
+.panel-row.outdated,
+.view-panel.outdated {
+  opacity: 0.45;
+  transition-delay: 350ms;
+}
+
 /* Canvases size themselves from their box, so the box needs a definite size */
 .canvas-frame {
   position: relative;

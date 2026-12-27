@@ -27,6 +27,9 @@ public class SimulatorPacket implements DataPacket {
 
     public String resolutionMode;
 
+    /** Sent back as it came, so the frontend knows which settings the reply is for. */
+    public String settings;
+
     @Override
     public void handle(ReplySender replies) {
         TrajectoryCenterChooser chooser = new TrajectoryCenterChooser(
@@ -53,7 +56,12 @@ public class SimulatorPacket implements DataPacket {
             best.setHitChance(new HitChance(chooser.getBuilder(), best.isFlat()).hitChance(best));
         }
 
-        ResultsPayload payload = new ResultsPayload(downsampledTrajectories, chooser.getCloseTrajectories(), chooser.getFarTrajectories(), best, downsampledRobustness, chooser.getCostSweep());
+        ResultsPayload payload = new ResultsPayload(
+                this.settings,
+                downsampledTrajectories,
+                chooser.getCloseTrajectories().stream().map(this::withoutPath).toList(),
+                chooser.getFarTrajectories().stream().map(this::withoutPath).toList(),
+                best, downsampledRobustness, chooser.getCostSweep());
 
         // Send the results back to the React client that requested it!
         replies.send("results", payload);
@@ -62,6 +70,7 @@ public class SimulatorPacket implements DataPacket {
     @SuppressWarnings("unused")
     @AllArgsConstructor
     private static class ResultsPayload {
+        public String settings;
         public List<Trajectory> trajectories;
         public List<Trajectory> closeTrajectories;
         public List<Trajectory> farTrajectories;

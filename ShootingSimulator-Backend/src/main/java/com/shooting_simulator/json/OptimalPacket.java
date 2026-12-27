@@ -25,6 +25,9 @@ public class OptimalPacket implements DataPacket {
 
     public String resolutionMode;
 
+    /** Sent back as it came, so the frontend knows which settings the reply is for. */
+    public String settings;
+
     @Override
     public void handle(ReplySender replies) {
         TrajectoryOptimalChooser chooser = new TrajectoryOptimalChooser(
@@ -37,16 +40,17 @@ public class OptimalPacket implements DataPacket {
         );
 
         List<TrajectoryCouple> trajectories = chooser.calculateTrajectories().stream()
-                .map(couple -> new TrajectoryCouple(thin(couple.closeTrajectory()), thin(couple.farTrajectory()), thin(couple.optimalTrajectory())))
+                .map(couple -> new TrajectoryCouple(thin(couple.closeTrajectory()), thin(couple.farTrajectory()), withoutPath(couple.optimalTrajectory())))
                 .toList();
 
         ResultsPayload payload = new ResultsPayload(
-                trajectories, chooser.getBestTrajectory(), chooser.getErrorRoom(), chooser.calculatePitchScores());
+                this.settings, trajectories, chooser.getBestTrajectory(), chooser.getErrorRoom(), chooser.calculatePitchScores());
 
         replies.send("optimalResults", payload);
     }
 
     private record ResultsPayload(
+            String settings,
             List<TrajectoryCouple> trajectories,
             Trajectory bestTrajectory,
             TrajectoryOptimalChooser.ErrorRoom errorRoom,
