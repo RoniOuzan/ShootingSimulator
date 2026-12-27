@@ -120,6 +120,7 @@ The export has a WPILib 2026/2027 switch (`export_wpilibYear` in localStorage, d
 - **Settings link** (`share/settingsLink.ts`): each device saves its own settings, so "Copy link for phone" puts the config, calibration and aim mode after the `#` of the phone page's address (`PHONE_PAGE`). Anyone can write such a link, so `checkConfig` copies only known fields of the right type: add new settings there too, or the link drops them.
 - Below 700 px (`PHONE` in `App.tsx` and `App.css`) the tabs are a bar at the bottom (`PhoneTabs`), the last ones behind "More".
 - Below 1100 px (`NARROW` in `App.tsx` and the media query in `App.css`, keep them equal) each tab is one scrolling column and the configuration is a drawer.
+- `gamePieces.ts` holds the game pieces of past seasons, as sizes and weights from the game manuals (each exception is noted there) and an estimated drag. Add the next season's piece at the top. The user's own projectiles (`GamePieces`, saved as `ownGamePieces`) are kept by name: `aerodynamics.pieceName` says which one the settings are, and every change to them is saved under it.
 - `SharedConfigSidebar` edits the config shared by all the tabs. Each tab view builds its own request payload from it:
   - `quick/` → `quickShot` (the Quick shot tab, made for phones; shares the distance and aim mode with the other tabs, asks one question at a time and dims the numbers until they are for the distance shown)
   - `visualizer/` → `calculate`

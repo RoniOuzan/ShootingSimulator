@@ -16,6 +16,8 @@ export interface AerodynamicParams {
   shape: ProjectileShape;
   /** Lift coefficient for every shape but BALL (whose lift comes from spin). Unset means the shape's default. */
   liftCoeff?: number;
+  /** The name of the user's own projectile these are (GamePieces). The backend ignores it. */
+  pieceName?: string;
 }
 
 /** Each shape's lift coefficient when none is set. Must match the backend's ProjectileShape. Unused for BALL. */

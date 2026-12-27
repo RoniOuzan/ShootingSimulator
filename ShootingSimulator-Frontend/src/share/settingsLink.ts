@@ -100,6 +100,7 @@ function checkConfig(sent: Unchecked): SharedConfig {
       ...numbers(DEFAULT_CONFIG.aerodynamics, sent.aerodynamics),
       ...optional(sent.aerodynamics, "innerRadius"),
       ...optional(sent.aerodynamics, "liftCoeff"),
+      ...(sent.aerodynamics.pieceName != null && { pieceName: text(sent.aerodynamics.pieceName) }),
       shape: oneOf(sent.aerodynamics.shape, ["BALL", "RING", "DISK", "FRISBEE", "FOOTBALL"]),
     },
     hardware: { ...numbers(hardware, sent.hardware), ...optional(sent.hardware, "pitchPerSpeed") },

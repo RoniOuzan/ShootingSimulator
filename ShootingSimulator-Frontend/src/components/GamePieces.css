@@ -1,0 +1,100 @@
+.game-pieces {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.game-piece {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  background: var(--bg-input);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 32px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+
+.game-piece:hover {
+  background: var(--bg-hover);
+}
+
+.game-piece:active {
+  transform: scale(0.98);
+}
+
+.game-piece-year {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.game-piece[aria-checked="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-team);
+}
+
+.game-piece[aria-checked="true"] .game-piece-year {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.game-piece-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game-piece.new {
+  align-items: center;
+  width: 100%;
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-secondary);
+}
+
+input.game-piece.new {
+  border: 1px solid var(--border-focus);
+  color: var(--text-primary);
+  cursor: text;
+  outline: none;
+}
+
+.text-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.text-btn:hover {
+  color: var(--status-bad);
+}
+
+@media (pointer: coarse) {
+  .game-piece {
+    height: 42px;
+    line-height: 40px;
+  }
+
+  /* An iPhone zooms the page into any text field smaller than this */
+  input.game-piece.new {
+    font-size: 16px;
+  }
+}

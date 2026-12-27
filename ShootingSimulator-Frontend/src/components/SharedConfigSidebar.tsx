@@ -11,6 +11,8 @@ import ControlSlider from "./ControlSlider";
 import "./SharedConfigSidebar.css";
 import ObstacleManagingModel from "./ObstacleManagingModel";
 import Section from "./Section";
+import { gamePieceOf } from "../gamePieces";
+import GamePieces from "./GamePieces";
 import SettingsLinkButtons from "../share/SettingsLinkButtons";
 import { Close, Edit, PanelLeft, Reset } from "./Icons";
 
@@ -143,6 +145,7 @@ export default function SharedConfigSidebar({
   const isCustom = cost.preset === "CUSTOM";
   const resolution = RESOLUTIONS.find((r) => r.value === resolutionMode) ?? RESOLUTIONS[1];
   const shapeLabel = SHAPE_OPTIONS.find((s) => s.value === aerodynamics.shape)?.label ?? aerodynamics.shape;
+  const gamePiece = gamePieceOf(aerodynamics);
   const presetLabel = COST_PRESETS.find((p) => p.value === cost.preset)?.label ?? cost.preset;
 
   return (
@@ -284,8 +287,11 @@ export default function SharedConfigSidebar({
           <Section
             id="aero"
             title="Projectile"
-            summary={`${shapeLabel} · ${fmt(aerodynamics.mass, 3)} kg`}
+            summary={`${aerodynamics.pieceName ?? (gamePiece ? `${gamePiece.year} ${gamePiece.name}` : shapeLabel)} · ${fmt(aerodynamics.mass, 3)} kg`}
           >
+            <GamePieces aerodynamics={aerodynamics} onChange={(updates) => updateConfig("aerodynamics", updates)} />
+
+            <div className="field-group-label">Shape</div>
             <div className="segmented wrap" role="radiogroup" aria-label="Projectile shape">
               {SHAPE_OPTIONS.map((s) => (
                 <button
@@ -318,8 +324,8 @@ export default function SharedConfigSidebar({
               <ControlSlider
                 label="Mass"
                 value={aerodynamics.mass}
-                min={0.05}
-                max={1}
+                min={0.001}
+                max={2}
                 step={0.001}
                 precision={3}
                 unit="kg"
