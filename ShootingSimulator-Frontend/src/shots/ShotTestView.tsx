@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import ControlSlider from "../components/ControlSlider";
+import DistanceSlider from "../components/DistanceSlider";
 import { Play, Reset } from "../components/Icons";
 import { usePersistedState } from "../hooks/usePersistedState";
 import type { SharedConfig } from "../types";
@@ -94,7 +94,7 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
 
         <div className="tab-config-card">
           <h3>Shooter distance</h3>
-          <ControlSlider label="Shooter X" value={initialX} min={-20} max={0} step={0.1} unit="m" onChange={setInitialX} />
+          <DistanceSlider initialX={initialX} setInitialX={setInitialX} />
         </div>
 
         <div className="sweep-info">

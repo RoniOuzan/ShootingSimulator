@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Trajectory } from "./components/Icons";
+import { PanelLeft, Trajectory } from "./components/Icons";
 import "./App.css";
 import DistanceSweepView from "./sweep/DistanceSweepView";
 import TrajectoryVisualizer from "./visualizer/TrajectoryVisualizer";
 import SurfaceSweepView from "./surface/SurfaceSweepView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
+import { useMediaQuery } from "./hooks/useMediaQuery";
 import { usePersistedState } from "./hooks/usePersistedState";
 import { DEFAULT_PITCH_PER_SPEED, innerRadiusOf, type OptimalResults, type SharedConfig, type SimulationResults } from "./types";
 import OptimalShotView from "./optimal/OptimalShotView";
@@ -57,6 +58,9 @@ const DEFAULT_CONFIG: SharedConfig = {
   resolutionMode: "BALANCED",
 };
 
+/** Below this the panels no longer fit side by side: App.css stacks them, and the configuration becomes a drawer. */
+const NARROW = "(max-width: 1100px)";
+
 const WS_URL = "ws://localhost:8080";
 
 type TabId = "simulator" | "optimal" | "shots" | "sweep" | "surface" | "calibration";
@@ -79,6 +83,8 @@ export default function App() {
     "sidebarCollapsed",
     false,
   );
+  const isNarrow = useMediaQuery(NARROW);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Shared configuration with persistence
   const [savedConfig, setSharedConfig] = usePersistedState<SharedConfig>(
@@ -155,6 +161,8 @@ export default function App() {
           if (message.type === "progress") {
             setCalcProgress(message.data.progress || 0);
             setEta(message.data.eta);
+            // Another tab's reply may have cleared this while the sweep still runs
+            setIsCalculating(true);
             return;
           }
 
@@ -282,6 +290,7 @@ export default function App() {
       if (el) setIndicator({ x: el.offsetLeft + 8, width: el.offsetWidth - 16 });
     };
     measure();
+    nav.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
     const ro = new ResizeObserver(measure);
     ro.observe(nav);
     return () => ro.disconnect();
@@ -291,6 +300,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Escape") setDrawerOpen(false);
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       const tab = TABS[Number(e.key) - 1];
@@ -304,6 +314,9 @@ export default function App() {
     <div className="app-container">
       <div className="header-wrap">
         <header className="app-header">
+          <button className="btn-secondary drawer-btn" onClick={() => setDrawerOpen(!drawerOpen)} aria-expanded={drawerOpen}>
+            <PanelLeft size={14} /> Settings
+          </button>
           <div className="brand">
             <span className="brand-mark">
               <Trajectory />
@@ -340,14 +353,14 @@ export default function App() {
                 className={`solve-time ${isCalculating ? "busy" : ""}`}
                 title="Time for the last solver round trip"
               >
-                {isCalculating ? "solving…" : `${calcTime} ms`}
+                {isCalculating ? "solving…" : calcTime < 1000 ? `${calcTime} ms` : `${(calcTime / 1000).toFixed(1)} s`}
               </span>
             )}
             <span className="connection" role="status">
               <span
                 className={`status-dot ${isConnected ? "connected" : "disconnected"}`}
               />
-              {isConnected ? "Solver connected" : "Connecting…"}
+              <span className="connection-text">{isConnected ? "Solver connected" : "Connecting…"}</span>
             </span>
           </div>
         </header>
@@ -367,9 +380,10 @@ export default function App() {
         <SharedConfigSidebar
           config={sharedConfig}
           updateConfig={updateConfig}
-          isCollapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+          isCollapsed={isNarrow ? !drawerOpen : sidebarCollapsed}
+          onToggleCollapse={() => (isNarrow ? setDrawerOpen(!drawerOpen) : setSidebarCollapsed(!sidebarCollapsed))}
         />
+        {isNarrow && drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
 
         {/* Main Content */}
         <main className="main-content">

@@ -30,6 +30,9 @@ public class SurfacePacket implements DataPacket {
 
     public String resolutionMode;
 
+    /** Sent back as it came, so the frontend fits and exports with the settings the surface was made with. */
+    public String settings;
+
     @Override
     public void handle(WebSocket conn, SimulatorServer server) {
         System.out.println("Simulating Surface...");
@@ -38,12 +41,12 @@ public class SurfacePacket implements DataPacket {
         double radialVelocityStep = this.sweepBounds.radialVelStep();
 
         // Generate axes
-        List<Double> distances = IntStream.range(0, (int) ((sweepBounds.maxDist() - sweepBounds.minDist()) / distanceStep) + 1)
+        List<Double> distances = IntStream.range(0, steps(sweepBounds.minDist(), sweepBounds.maxDist(), distanceStep) + 1)
                 .mapToDouble(i -> sweepBounds.minDist() + (i * distanceStep))
                 .map(x -> Math.round(x * 100.0) / 100.0)
                 .boxed().toList();
 
-        List<Double> radialVels = IntStream.range(0, (int) ((sweepBounds.maxRadialVel() - sweepBounds.minRadialVel()) / radialVelocityStep) + 1)
+        List<Double> radialVels = IntStream.range(0, steps(sweepBounds.minRadialVel(), sweepBounds.maxRadialVel(), radialVelocityStep) + 1)
                 .mapToDouble(i -> sweepBounds.minRadialVel() + (i * radialVelocityStep))
                 .map(rv -> Math.round(rv * 100.0) / 100.0)
                 .boxed().toList();
@@ -62,7 +65,12 @@ public class SurfacePacket implements DataPacket {
         System.out.println("Simulation Complete. Success rate: " + progress.successCount.get() + "/" + progress.totalSteps
                 + " (grid and cell centres)");
 
-        server.sendPacket(conn, "surfaceResults", grid.withCellCenters(centers));
+        server.sendPacket(conn, "surfaceResults", grid.with(centers, this.settings));
+    }
+
+    /** Whole steps that fit in the range; the small extra keeps rounding from dropping the last one. */
+    private static int steps(double min, double max, double step) {
+        return (int) ((max - min) / step + 1e-9);
     }
 
     private static List<Double> midpoints(List<Double> axis) {
@@ -108,7 +116,7 @@ public class SurfacePacket implements DataPacket {
                 toLists(angTolPosData), toLists(angTolNegData),
                 toLists(velTolPosData), toLists(velTolNegData),
                 toLists(ellipseAngleData),
-                null
+                null, null
         );
     }
 
@@ -190,12 +198,13 @@ public class SurfacePacket implements DataPacket {
             List<List<Double>> toleranceVelPositiveMatrix, List<List<Double>> toleranceVelNegativeMatrix,
             List<List<Double>> toleranceEllipseAngleMatrix,
             // The same, solved at the centre of every grid cell (null inside cellCenters itself)
-            SurfacePayload cellCenters
+            SurfacePayload cellCenters,
+            String settings
     ) {
-        SurfacePayload withCellCenters(SurfacePayload centers) {
+        SurfacePayload with(SurfacePayload centers, String settings) {
             return new SurfacePayload(distances, radialVels, angleMatrix, velocityMatrix, flightTimeMatrix,
                     toleranceAnglePositiveMatrix, toleranceAngleNegativeMatrix,
-                    toleranceVelPositiveMatrix, toleranceVelNegativeMatrix, toleranceEllipseAngleMatrix, centers);
+                    toleranceVelPositiveMatrix, toleranceVelNegativeMatrix, toleranceEllipseAngleMatrix, centers, settings);
         }
     }
 

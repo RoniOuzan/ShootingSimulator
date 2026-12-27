@@ -48,7 +48,7 @@ cd ShootingSimulator-Backend
 - `HitChanceTest`: compares the chance to score with brute force (every pitch and speed on a fine grid simulated one by one), and checks that OPTIMAL told the shooter's real balance of errors (`pitchPerSpeed`) has the best chance of any shot the shooter can make: plain, near obstacles that cut or split the scoring speeds, with a strict entry angle, and at a vertical target. Also that the shot ignores `angleError`/`velocityError`, that `errorRoom` is the biggest ellipse that scores, that the shot at a vertical target does not jump with distance, that the flywheel limits do not cut the scoring speeds the tolerance is measured from, and that OPTIMAL lands close to the shot FRC 4414's app shows for the same setup.
 - `ShootingModelTest`: runs the exported robot code in `robot/` with no simulator. Generated derivatives must match finite differences, and `getPreset` feedforward must match how its setpoints change over time.
 - `WillHitTargetTest`: over a grid of pitch/speed errors around each chooser's best shot, whenever the robot's `willHitTarget` says shoot, the simulated shot must hit even with the hardware off by its error margin. Its cases include an obstacle, a vertical target and zero-width tolerances, which broke earlier versions.
-- `SurfacePacketTest`: sends a surface request shaped exactly like the Surface tab's (the shooter height arrives as `origin.initialY`) and checks every grid point and cell centre against the simulator run directly.
+- `SurfacePacketTest`: sends a surface request shaped exactly like the Surface tab's (the shooter height arrives as `origin.initialY`) and checks every grid point and cell centre against the simulator run directly. Also that both sweeps reach the end of their range and send `settings` back.
 - `ShotTestPacketTest`: sends a request shaped like the Shot test tab's and checks that the share of fired shots that miss matches `HitChance` (plain, next to an obstacle, vertical target), and that paths, landings and seeds are right.
 - `CalibratorTest`: makes up a shooter (wheel efficiency over hood angle, drag, lift), generates noisy shots from it, and checks the calibration finds those values again. Standing shots must leave lift undetermined; driving shots must pin it down, for a ball's spin and for another shape's lift coefficient.
 - `ShooterMechanismTest`: the exported hood/wheel conversion must be the same shot as its `ShootingPreset`, its feedforward must match finite differences (including the efficiency's slope), and its sensor-based `willHitTarget` must agree with the physical one.
@@ -70,7 +70,7 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
   - `optimal` (OptimalPacket) → `optimalResults`
   - `sweep` (SweepPacket) → `sweepResults`
   - `surface` (SurfacePacket) → `surfaceResults`
-  - `shotTest` (ShotTestPacket) → `shotTestResults` (`settings` comes back as it was sent, so the frontend draws a result with the settings it was fired with)
+  - `shotTest` (ShotTestPacket) → `shotTestResults` (`settings` comes back as it was sent, so the frontend draws a result with the settings it was fired with; `sweep` and `surface` do the same)
   - `calibrate` (CalibratePacket) → `calibrationResults` (`{result, error}`)
   - Long sweeps also stream `progress` (`{progress, eta}`).
 - To add a request type, write a `DataPacket` in `json/`, register it in `PacketHandler.packetTypes`, and handle its reply type in `App.tsx` `onmessage`. Any non-`progress` reply clears the "calculating" state.
@@ -109,6 +109,9 @@ The export has a WPILib 2026/2027 switch (`export_wpilibYear` in localStorage, d
 ### Frontend layout
 
 - `App.tsx` owns the socket, all result state, and `SharedConfig` (persisted to localStorage through `usePersistedState`). A ring's unset inner radius is filled in there (`innerRadiusOf`), so the sidebar and every request use the same one. Changing `DEFAULT_CONFIG` has no effect for users who already have a saved config until they press reset in the sidebar.
+- The Surface tab fits and exports with the settings that came back with the surface, never the current sidebar: new pivot or flywheel limits on an old fit would be wrong robot code. When they differ, it and the Distance sweep show a `StaleNote`.
+- `TrajectoryCanvas` frames the shooter, target and best path by itself (`fitView`) until the user zooms or pans; the parent resets it with a new `key`. The shooter's x is negative in the data and shown as a distance (`DistanceSlider`).
+- Below 1100 px (`NARROW` in `App.tsx` and the media query in `App.css`, keep them equal) each tab is one scrolling column and the configuration is a drawer.
 - `SharedConfigSidebar` edits the config shared by all the tabs. Each tab view builds its own request payload from it:
   - `visualizer/` → `calculate`
   - `optimal/` → `optimal`
