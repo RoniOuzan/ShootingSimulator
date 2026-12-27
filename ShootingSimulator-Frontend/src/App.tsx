@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PanelLeft, Trajectory } from "./components/Icons";
+import { CalibrationIcon, LiveIcon, OptimalIcon, QuickIcon, SurfaceIcon, SweepIcon, TestIcon } from "./components/TabIcons";
+import PhoneTabs, { type Tab } from "./components/PhoneTabs";
 import "./App.css";
 import QuickShotView, { type QuickShot } from "./quick/QuickShotView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
@@ -24,17 +26,19 @@ const CalibrationView = lazy(() => import("./calibration/CalibrationView"));
 
 /** Below this the panels no longer fit side by side: App.css stacks them, and the configuration becomes a drawer. */
 const NARROW = "(max-width: 1100px)";
+/** Below this the tabs are at the bottom, for a thumb. Also in App.css. */
+const PHONE = "(max-width: 700px)";
 
 type TabId = "quick" | "simulator" | "optimal" | "shots" | "sweep" | "surface" | "calibration";
 
-const TABS: { id: TabId; label: string }[] = [
-  { id: "quick", label: "Quick shot" },
-  { id: "simulator", label: "Live simulator" },
-  { id: "optimal", label: "Optimal shot" },
-  { id: "shots", label: "Shot test" },
-  { id: "sweep", label: "Distance sweep" },
-  { id: "surface", label: "Surface map" },
-  { id: "calibration", label: "Calibration" },
+const TABS: Tab<TabId>[] = [
+  { id: "quick", label: "Quick shot", short: "Quick", about: "How to shoot from one distance", icon: QuickIcon },
+  { id: "simulator", label: "Live simulator", short: "Live", about: "The path, and every shot it chose from", icon: LiveIcon },
+  { id: "optimal", label: "Optimal shot", short: "Optimal", about: "The shot with the most room for error", icon: OptimalIcon },
+  { id: "shots", label: "Shot test", short: "Test", about: "Fire it again and again, a little off", icon: TestIcon },
+  { id: "sweep", label: "Distance sweep", short: "Sweep", about: "The best shot at every distance", icon: SweepIcon },
+  { id: "surface", label: "Surface map", short: "Surface", about: "Every distance and speed, as robot code", icon: SurfaceIcon },
+  { id: "calibration", label: "Calibration", short: "Calibrate", about: "Match the app to your real shots", icon: CalibrationIcon },
 ];
 
 export default function App() {
@@ -47,6 +51,7 @@ export default function App() {
     false,
   );
   const isNarrow = useMediaQuery(NARROW);
+  const isPhone = useMediaQuery(PHONE);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Shared configuration with persistence
@@ -192,7 +197,7 @@ export default function App() {
     const ro = new ResizeObserver(measure);
     ro.observe(nav);
     return () => ro.disconnect();
-  }, [activeTab]);
+  }, [activeTab, isPhone]);
 
   // Number keys switch tabs when focus is not in a text field
   useEffect(() => {
@@ -222,28 +227,30 @@ export default function App() {
             <h1 className="app-title">Shooting Simulator</h1>
           </div>
 
-          <nav className="nav" role="tablist" aria-label="Views" ref={navRef}>
-            {TABS.map((tab, i) => (
-              <button
-                key={tab.id}
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                className="nav-tab"
-                onClick={() => setActiveTab(tab.id)}
-                title={`${tab.label} (${i + 1})`}
-              >
-                {tab.label}
-                <span className="kbd">{i + 1}</span>
-              </button>
-            ))}
-            <span
-              className="nav-indicator"
-              style={{
-                width: indicator.width,
-                transform: `translateX(${indicator.x}px)`,
-              }}
-            />
-          </nav>
+          {!isPhone && (
+            <nav className="nav" role="tablist" aria-label="Views" ref={navRef}>
+              {TABS.map((tab, i) => (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={activeTab === tab.id}
+                  className="nav-tab"
+                  onClick={() => setActiveTab(tab.id)}
+                  title={`${tab.label} (${i + 1})`}
+                >
+                  {tab.label}
+                  <span className="kbd">{i + 1}</span>
+                </button>
+              ))}
+              <span
+                className="nav-indicator"
+                style={{
+                  width: indicator.width,
+                  transform: `translateX(${indicator.x}px)`,
+                }}
+              />
+            </nav>
+          )}
 
           <div className="header-status">
             {calcTime !== null && isConnected && (
@@ -374,6 +381,16 @@ export default function App() {
           </div>
         </main>
       </div>
+      {isPhone && (
+        <PhoneTabs
+          tabs={TABS}
+          active={activeTab}
+          onSelect={(id) => {
+            setDrawerOpen(false);
+            setActiveTab(id);
+          }}
+        />
+      )}
     </div>
   );
 }

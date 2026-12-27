@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { usePersistedState } from "../hooks/usePersistedState";
 import {
   DEFAULT_PITCH_PER_SPEED,
@@ -13,7 +13,7 @@ import CostChart from "../visualizer/CostChart";
 import ToleranceGraph from "./ToleranceGraph";
 import TrajectorySidebar from "../visualizer/TrajectorySidebar";
 import ErrorRoomChart from "./ErrorRoomChart";
-import CanvasControls from "../visualizer/CanvasControls";
+import CanvasHints from "../visualizer/CanvasHints";
 
 interface Props {
   isConnected: boolean;
@@ -53,8 +53,6 @@ export default function OptimalShotView({
   );
   const [isLockedY, setIsLockedY] = usePersistedState("traj_lockY", false);
 
-  // The canvas frames the shot by itself until you zoom or pan; a new key starts it over
-  const [viewKey, setViewKey] = useState(0);
 
   const lastSendTime = useRef<number>(0);
   const sendTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -115,7 +113,7 @@ export default function OptimalShotView({
               The shot with the most room for error, anywhere in the target.
             </span>
           </div>
-          <CanvasControls onReset={() => setViewKey((key) => key + 1)} />
+          <CanvasHints />
         </div>
 
         <section className="view-panel flush canvas">
@@ -129,7 +127,6 @@ export default function OptimalShotView({
           </header>
           <div className="canvas-frame">
           <TrajectoryCanvas
-            key={viewKey}
             initialX={initialX}
             setInitialX={setInitialX}
             sharedConfig={sharedConfig}
