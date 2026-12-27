@@ -131,7 +131,17 @@ export interface Tolerance {
   ellipseAngle: number;
 }
 
+/** The answer to a quickShot request: only the best shot. */
+export interface SolvedShot {
+  /** What it was solved for, as it was sent. */
+  settings: string;
+  /** Not there when no shot scores. */
+  best?: Trajectory | null;
+}
+
 export interface SimulationResults {
+  /** What it was solved for, as it was sent. */
+  settings?: string;
   trajectories: Trajectory[];
   closeTrajectories: Trajectory[];
   farTrajectories: Trajectory[];
@@ -156,6 +166,8 @@ export interface ErrorRoom {
 }
 
 export interface OptimalResults {
+  /** What it was solved for, as it was sent. */
+  settings?: string;
   trajectories: TrajectoryCouple[];
   bestTrajectory: Trajectory | null;
   errorRoom: ErrorRoom | null;

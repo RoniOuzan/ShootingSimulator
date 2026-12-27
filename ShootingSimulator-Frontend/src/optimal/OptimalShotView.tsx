@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { usePersistedState } from "../hooks/usePersistedState";
+import { useBestShot, useCharts } from "../solver/useNewestAnswer";
 import {
   DEFAULT_PITCH_PER_SPEED,
   parseVelocityVector,
   type OptimalResults,
   type SharedConfig,
+  type SolvedShot,
   type Trajectory,
   type TrajectoryCouple,
 } from "../types";
@@ -17,8 +19,8 @@ import CanvasHints from "../visualizer/CanvasHints";
 
 interface Props {
   isConnected: boolean;
-  isCalculating: boolean;
   results: OptimalResults;
+  shot: SolvedShot | undefined;
   sendMessage: (payload: any, showTime?: boolean) => void;
   sharedConfig: SharedConfig;
   updateConfig: <K extends keyof SharedConfig>(
@@ -36,8 +38,8 @@ const untilTarget = (t: Trajectory): Trajectory =>
 
 export default function OptimalShotView({
   isConnected,
-  isCalculating,
   results,
+  shot,
   sendMessage,
   sharedConfig,
   updateConfig,
@@ -53,55 +55,20 @@ export default function OptimalShotView({
   );
   const [isLockedY, setIsLockedY] = usePersistedState("traj_lockY", false);
 
-
-  const lastSendTime = useRef<number>(0);
-  const sendTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Throttle WS requests to avoid unnecessary CPU load
-  useEffect(() => {
-    if (!isConnected) return;
-
-    const payload = {
-      type: "optimal",
-      data: {
-        initialX: initialX,
-        ...sharedConfig,
-        physicalValues: {
-          ...sharedConfig.hardware,
-          ...sharedConfig.aerodynamics,
-        },
-      },
-    };
-
-    const now = Date.now();
-    const COOLDOWN_MS = 150;
-
-    if (now - lastSendTime.current > COOLDOWN_MS) {
-      sendMessage(payload, true);
-      lastSendTime.current = now;
-      if (sendTimeout.current) clearTimeout(sendTimeout.current);
-    } else {
-      if (sendTimeout.current) clearTimeout(sendTimeout.current);
-      sendTimeout.current = setTimeout(
-        () => {
-          sendMessage(payload, true);
-          lastSendTime.current = Date.now();
-        },
-        COOLDOWN_MS - (now - lastSendTime.current),
-      );
-    }
-  }, [isConnected, sharedConfig, sendMessage, initialX]);
+  const { settings, best } = useBestShot({ sharedConfig, simulationType: "OPTIMAL", initialX, shot, isConnected, sendMessage });
+  const isChartCurrent = useCharts({ type: "optimal", settings, answered: results.settings, isConnected, sendMessage });
 
   const trajectories: TrajectoryCouple[] = results.trajectories;
   const trajectoryGroups = useMemo(() => {
     const step = Math.max(1, Math.round(results.trajectories.length / PATHS_SHOWN));
-    const shown = results.trajectories.filter((_, i) => i % step === 0);
+    // Without the charts these are still another place's
+    const shown = isChartCurrent ? results.trajectories.filter((_, i) => i % step === 0) : [];
     return [
       { trajectories: shown.map((couple) => untilTarget(couple.closeTrajectory)), color: "rgba(239, 106, 94, 0.6)", lineWidth: 1.25 },
       { trajectories: shown.map((couple) => untilTarget(couple.farTrajectory)), color: "rgba(95, 207, 138, 0.6)", lineWidth: 1.25 },
-      { trajectories: results.bestTrajectory ? [untilTarget(results.bestTrajectory)] : [], color: "#f5d409", lineWidth: 5 },
+      { trajectories: best ? [untilTarget(best)] : [], color: "#f5d409", lineWidth: 5 },
     ];
-  }, [results.trajectories, results.bestTrajectory]);
+  }, [results.trajectories, isChartCurrent, best]);
 
   return (
     <div className="sweep-view">
@@ -132,7 +99,7 @@ export default function OptimalShotView({
             sharedConfig={sharedConfig}
             updateConfig={updateConfig}
             trajectoryGroups={trajectoryGroups}
-            bestTrajectory={results.bestTrajectory}
+            bestTrajectory={best}
             isLockedY={isLockedY}
             isLockedOriginX={isLockedOriginX}
             isLockedOriginY={isLockedOriginY}
@@ -140,7 +107,7 @@ export default function OptimalShotView({
           </div>
         </section>
 
-        <div className="panel-row">
+        <div className={`panel-row ${isChartCurrent ? "" : "outdated"}`}>
           <section className="view-panel">
             <header className="panel-header">
               <h3 className="panel-title">Room for error by pitch</h3>
@@ -168,7 +135,7 @@ export default function OptimalShotView({
           </section>
         </div>
 
-        <section className="view-panel tall">
+        <section className={`view-panel tall ${isChartCurrent ? "" : "outdated"}`}>
           <header className="panel-header">
             <h3 className="panel-title">Tolerance basin and ellipse fit</h3>
             <span className="panel-sub">velocity × pitch combinations that still score</span>
@@ -187,8 +154,8 @@ export default function OptimalShotView({
       </div>
 
       <TrajectorySidebar
-        status={!isConnected ? "offline" : isCalculating ? "solving" : "ready"}
-        bestTrajectory={results.bestTrajectory}
+        status={!isConnected ? "offline" : shot ? "ready" : "solving"}
+        bestTrajectory={best}
         amountOfTrajectories={trajectories.length}
         candidateNoun="pitch angles"
         initialX={initialX}
