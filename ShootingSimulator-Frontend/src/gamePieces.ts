@@ -25,7 +25,7 @@ export const GAME_PIECES: GamePiece[] = [
   { year: 2020, name: "Power Cell", params: { shape: "BALL", mass: 5 * OUNCE, radius: 3.5 * INCH, dragCoeff: 0.5 } },
   // From Wikipedia
   { year: 2017, name: "Fuel", params: { shape: "BALL", mass: 0.074, radius: 2.5 * INCH, dragCoeff: 0.5 } },
-  { year: 2013, name: "Disc", params: { shape: "FRISBEE", mass: 0.18, radius: 5.5 * INCH, dragCoeff: 0.1 } },
+  { year: 2013, name: "Frisbee", params: { shape: "FRISBEE", mass: 0.18, radius: 5.5 * INCH, dragCoeff: 0.1 } },
   // The manual gives its circumference
   { year: 2012, name: "Basketball", params: { shape: "BALL", mass: 11.2 * OUNCE, radius: (25 * INCH) / (2 * Math.PI), dragCoeff: 0.5 } },
 ];

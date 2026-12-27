@@ -75,7 +75,7 @@ const PRESETS: Record<
 const SHAPE_OPTIONS: { value: ProjectileShape; label: string }[] = [
   { value: "BALL", label: "Ball" },
   { value: "RING", label: "Ring" },
-  { value: "DISK", label: "Disk" },
+  { value: "DISK", label: "Flat disk" },
   { value: "FRISBEE", label: "Frisbee" },
   { value: "FOOTBALL", label: "Football" },
 ];
