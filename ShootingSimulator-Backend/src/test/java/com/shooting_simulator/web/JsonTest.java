@@ -1,0 +1,77 @@
+package com.shooting_simulator.web;
+
+import com.google.gson.JsonParser;
+import com.shooting_simulator.PacketHandler;
+import com.shooting_simulator.json.DataPacket;
+import com.shooting_simulator.util.json.JsonUtil;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** The browser reads requests and writes replies with {@link Json}, the PC with Gson: every packet must come out the same. */
+class JsonTest {
+
+    private static final String REQUEST = """
+            {
+              "initialX": -3, "shotCount": 20, "seed": 1234567890123456789, "simulationType": "OPTIMAL", "notOurs": [1, {"a": null}],
+              "origin": { "initialY": 0.5, "radialVelocity": -1.5e0 },
+              "target": { "center": { "x": 0, "y": 2 }, "minHitAngle": -90, "maxHitAngle": -10, "axis": "%s", "radius": 0.3 },
+              "physicalValues": { "minAngle": 50, "maxAngle": 90, "minVel": 6, "maxVel": 12, "angleRobustness": 0.01,
+                "velocityRobustness": 0.002, "angleError": 0.35, "velocityError": 0.1, "mass": 0.22, "radius": 0.075,
+                "dragCoeff": 0.5, "spinRPSPerMS": 1, "shape": "BALL", "pitchPerSpeed": null },
+              "cost": { "preset": "BALANCED", "robustnessWeight": 1.0, "initialVelocityWeight": 0.05, "impactVelocityWeight": 0.1,
+                "timeOfFlightWeight": 0.5, "entryAngleWeight": 0.2, "targetImpactAngle": -50 },
+              "sweepBounds": { "minDist": 2, "maxDist": 4, "distStep": 1, "minRadialVel": 0, "maxRadialVel": 1, "radialVelStep": 1 },
+              "obstacles": [
+                { "type": "CIRCLE", "id": "a", "name": "lip", "center": { "x": -0.45, "y": 2.15 }, "radius": 0.08 },
+                { "type": "POLYGON", "id": "b", "name": "wall", "vertices": [{ "x": -1.6, "y": 0 }, { "x": -1.4, "y": 0 }, { "x": -1.5, "y": 1 }] }],
+              "resolutionMode": "FAST", "settings": "{\\"quote\\": \\"\\\\n \\u05d0 \\/\\"}\\n\\t",
+              "mechanism": { "pitchAtZero": 90, "pitchPerHoodDegree": -1 }, "landingHeight": 2, "fitDrag": true, "fitLift": false,
+              "shots": [
+                { "distance": 1.5, "radialVelocity": 0, "hood": 18, "wheelSpeed": 10.72, "miss": 0.05 },
+                { "distance": 2.5, "radialVelocity": 0, "hood": 22, "wheelSpeed": 11.44, "miss": -0.19 },
+                { "distance": 3.5, "radialVelocity": 0, "hood": 26, "wheelSpeed": 12.47, "miss": -0.16 },
+                { "distance": 4.5, "radialVelocity": 0, "hood": 30, "wheelSpeed": 13.67, "miss": 0.18 }]
+            }""";
+
+    @ParameterizedTest
+    @CsvSource({"calculate, HORIZONTAL", "optimal, HORIZONTAL", "quickShot, HORIZONTAL", "sweep, HORIZONTAL", "surface, HORIZONTAL",
+            "shotTest, HORIZONTAL", "shotTest, VERTICAL", "calibrate, HORIZONTAL"})
+    void everyPacketIsTheSameAsWithGson(String type, String axis) {
+        String request = REQUEST.formatted(axis);
+        Class<? extends DataPacket> packetType = PacketHandler.packetType(type);
+
+        DataPacket ours = Json.convert(Json.parse(request), packetType);
+        DataPacket gsons = JsonUtil.fromJson(request, packetType);
+        assertEquals(JsonUtil.toJson(gsons), JsonUtil.toJson(ours), "the request");
+
+        List<Object> replies = replies(ours);
+        List<Object> expected = replies(gsons);
+        assertEquals(1, replies.size());
+        String written = Json.write(replies.get(0));
+        assertEquals(JsonParser.parseString(JsonUtil.toJson(expected.get(0))), JsonParser.parseString(written), "the reply");
+        assertTrue(written.length() > 100, "a real answer, not an error: " + written);
+    }
+
+    private static List<Object> replies(DataPacket packet) {
+        List<Object> replies = new ArrayList<>();
+        packet.handle((type, payload) -> {
+            if (!type.equals("progress")) replies.add(payload); // How long it took differs
+        });
+        return replies;
+    }
+
+    @Test
+    void refusesBrokenText() {
+        for (String broken : new String[]{"", "{", "{\"a\" 1}", "[1, 2", "\"open", "\"\\", "{} x", "[1,]"}) {
+            assertThrows(IllegalArgumentException.class, () -> Json.parse(broken), broken);
+        }
+        assertEquals(Map.of(), Json.parse(" { } "));
+    }
+}

@@ -1,6 +1,5 @@
 package com.shooting_simulator.json;
 
-import com.shooting_simulator.SimulatorServer;
 import com.shooting_simulator.simulation.HitChance;
 import com.shooting_simulator.simulation.ShotTest;
 import com.shooting_simulator.simulation.Trajectory;
@@ -11,7 +10,6 @@ import com.shooting_simulator.simulation.records.PhysicalValues;
 import com.shooting_simulator.simulation.records.ShooterState;
 import com.shooting_simulator.simulation.records.TargetConfig;
 import com.shooting_simulator.simulation.resolution.OptimalResolution;
-import org.java_websocket.WebSocket;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -41,7 +39,7 @@ public class ShotTestPacket implements DataPacket {
     public String settings;
 
     @Override
-    public void handle(WebSocket conn, SimulatorServer server) {
+    public void handle(ReplySender replies) {
         ShooterState state = this.origin.getState(this.initialX);
         TrajectorySolver solver = new TrajectorySolver(
                 state, this.target, this.physicalValues, this.obstacles, OptimalResolution.valueOf(this.resolutionMode));
@@ -54,7 +52,7 @@ public class ShotTestPacket implements DataPacket {
             modes.add(best == null ? new ModeResult(type, null, null, null, 0, List.of()) : fire(type, solver, best, errors));
         }
 
-        server.sendPacket(conn, "shotTestResults", new ShotTestPayload(this.settings, errors.size(), ShotTest.PATH_PERIOD, modes));
+        replies.send("shotTestResults", new ShotTestPayload(this.settings, errors.size(), ShotTest.PATH_PERIOD, modes));
     }
 
     private static ModeResult fire(SimulationType type, TrajectorySolver solver, Trajectory best, List<ShotTest.ShotError> errors) {

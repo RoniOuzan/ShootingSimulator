@@ -1,13 +1,11 @@
 package com.shooting_simulator.json;
 
-import com.shooting_simulator.SimulatorServer;
 import com.shooting_simulator.simulation.*;
 import com.shooting_simulator.simulation.obstacles.Obstacle;
 import com.shooting_simulator.simulation.records.CostWeights;
 import com.shooting_simulator.simulation.records.PhysicalValues;
 import com.shooting_simulator.simulation.records.ShooterState;
 import com.shooting_simulator.simulation.records.TargetConfig;
-import org.java_websocket.WebSocket;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +27,7 @@ public class SweepPacket implements DataPacket {
     public String settings;
 
     @Override
-    public void handle(WebSocket conn, SimulatorServer server) {
+    public void handle(ReplySender replies) {
         List<DistancePoint> sweepData = new ArrayList<>();
 
         double minDistance = (sweepBounds != null) ? sweepBounds.minDist() : 1.0;
@@ -100,12 +98,12 @@ public class SweepPacket implements DataPacket {
                 long estimatedTotalTimeMs = (long) (((double) elapsedTimeMs / currentStep) * totalSteps);
                 long eta = estimatedTotalTimeMs - elapsedTimeMs;
 
-                server.sendPacket(conn, "progress", new ProgressPayload(progress, eta));
+                replies.send("progress", new ProgressPayload(progress, eta));
                 lastReportedProgress = progress;
             }
         }
 
-        server.sendPacket(conn, "sweepResults", new SweepPayload(this.settings, sweepData));
+        replies.send("sweepResults", new SweepPayload(this.settings, sweepData));
     }
 
     public record DistancePoint(

@@ -6,12 +6,12 @@ import com.shooting_simulator.simulation.records.Sample;
 import com.shooting_simulator.simulation.records.TargetConfig;
 import com.shooting_simulator.util.math.geometry.Rotation2d;
 import com.shooting_simulator.util.math.geometry.Translation2d;
+import com.shooting_simulator.util.Parallel;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
-import java.util.stream.IntStream;
 
 /**
  * Fires the same shot many times, each with its own random pitch and speed error, and simulates every one of
@@ -55,7 +55,7 @@ public final class ShotTest {
         double pitch = shot.getInitialShootingVelocity().getAngle().getDegrees();
         double speed = shot.getInitialShootingVelocity().getNorm();
 
-        return IntStream.range(0, errors.size()).parallel().mapToObj(i -> {
+        return Parallel.range(errors.size()).mapToObj(i -> {
             ShotError error = errors.get(i);
             Trajectory trajectory = solver.simulateTrajectory(
                     Math.max(0, speed + error.speed() * hardware.velocityError),

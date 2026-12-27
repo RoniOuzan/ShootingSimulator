@@ -1,71 +1,34 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PanelLeft, Trajectory } from "./components/Icons";
 import "./App.css";
-import DistanceSweepView from "./sweep/DistanceSweepView";
-import TrajectoryVisualizer from "./visualizer/TrajectoryVisualizer";
-import SurfaceSweepView from "./surface/SurfaceSweepView";
+import QuickShotView, { type QuickShot } from "./quick/QuickShotView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { usePersistedState } from "./hooks/usePersistedState";
-import { DEFAULT_PITCH_PER_SPEED, innerRadiusOf, type OptimalResults, type SharedConfig, type SimulationResults } from "./types";
-import OptimalShotView from "./optimal/OptimalShotView";
-import ShotTestView from "./shots/ShotTestView";
+import { innerRadiusOf, type OptimalResults, type SharedConfig, type SimulationResults } from "./types";
 import type { ShotTestResults } from "./shots/shotTest";
-import CalibrationView from "./calibration/CalibrationView";
 import type { ExportMechanism } from "./surface/mechanismExport";
 import type { CalibrationReply } from "./calibration/calibration";
+import { SOLVES_HERE } from "./solver/solver";
+import { WS_URL } from "./solver/socketSolver";
+import { DEFAULT_CONFIG } from "./defaultConfig";
+import { useSolver } from "./solver/useSolver";
 
-const DEFAULT_CONFIG: SharedConfig = {
-  origin: {
-    initialY: 0.5,
-    radialVelocity: 0,
-  },
-  target: {
-    center: { x: 0, y: 2.0 },
-    minHitAngle: -90,
-    maxHitAngle: -10,
-    axis: "HORIZONTAL",
-    radius: 0.3,
-  },
-  aerodynamics: {
-    mass: 0.22,
-    radius: 0.075,
-    dragCoeff: 0.5,
-    spinRPSPerMS: 1,
-    shape: "BALL",
-  },
-  hardware: {
-    minAngle: 50,
-    maxAngle: 90,
-    minVel: 6,
-    maxVel: 12,
-    angleRobustness: 0.01,
-    velocityRobustness: 0.002,
-    angleError: 0.35,
-    velocityError: 0.1,
-    pitchPerSpeed: DEFAULT_PITCH_PER_SPEED,
-  },
-  cost: {
-    preset: "BALANCED",
-    robustnessWeight: 1.0,
-    initialVelocityWeight: 0.05,
-    impactVelocityWeight: 0.1,
-    timeOfFlightWeight: 0.5,
-    entryAngleWeight: 0.2,
-    targetImpactAngle: -50,
-  },
-  obstacles: [],
-  resolutionMode: "BALANCED",
-};
+// Loaded when first opened: the charts are most of the page's size, and a phone should not wait for them
+const TrajectoryVisualizer = lazy(() => import("./visualizer/TrajectoryVisualizer"));
+const OptimalShotView = lazy(() => import("./optimal/OptimalShotView"));
+const ShotTestView = lazy(() => import("./shots/ShotTestView"));
+const DistanceSweepView = lazy(() => import("./sweep/DistanceSweepView"));
+const SurfaceSweepView = lazy(() => import("./surface/SurfaceSweepView"));
+const CalibrationView = lazy(() => import("./calibration/CalibrationView"));
 
 /** Below this the panels no longer fit side by side: App.css stacks them, and the configuration becomes a drawer. */
 const NARROW = "(max-width: 1100px)";
 
-const WS_URL = "ws://localhost:8080";
-
-type TabId = "simulator" | "optimal" | "shots" | "sweep" | "surface" | "calibration";
+type TabId = "quick" | "simulator" | "optimal" | "shots" | "sweep" | "surface" | "calibration";
 
 const TABS: { id: TabId; label: string }[] = [
+  { id: "quick", label: "Quick shot" },
   { id: "simulator", label: "Live simulator" },
   { id: "optimal", label: "Optimal shot" },
   { id: "shots", label: "Shot test" },
@@ -77,7 +40,7 @@ const TABS: { id: TabId; label: string }[] = [
 export default function App() {
   const [activeTab, setActiveTab] = usePersistedState<TabId>(
     "activeTab",
-    "simulator",
+    SOLVES_HERE ? "quick" : "simulator",
   );
   const [sidebarCollapsed, setSidebarCollapsed] = usePersistedState(
     "sidebarCollapsed",
@@ -97,11 +60,6 @@ export default function App() {
     aerodynamics: { ...savedConfig.aerodynamics, innerRadius: innerRadiusOf(savedConfig.aerodynamics) },
   }), [savedConfig]);
 
-  // Connection state
-  const [isConnected, setIsConnected] = useState(false);
-  const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   // Data stores
   const [simulatorResults, setSimulatorResults] = useState<SimulationResults>({
     trajectories: [],
@@ -112,6 +70,7 @@ export default function App() {
     robustnessData: [],
     costData: [],
   });
+  const [quickShot, setQuickShot] = useState<QuickShot | null>(null);
   const [sweepResults, setSweepResults] = useState<any[]>([]);
   const [surfaceResults, setSurfaceResults] = useState<any>({});
   const [calibrationReply, setCalibrationReply] = useState<CalibrationReply | null>(null);
@@ -132,121 +91,60 @@ export default function App() {
   const [calcTime, setCalcTime] = useState<number | null>(null);
   const startTimeRef = useRef<number>(0);
 
-  // WebSocket management
-  useEffect(() => {
-    let isMounted = true; // Prevents state updates if component unmounts
+  const handleMessage = useCallback((message: any) => {
+    if (message.type === "progress") {
+      setCalcProgress(message.data.progress || 0);
+      setEta(message.data.eta);
+      // Another tab's reply may have cleared this while the sweep still runs
+      setIsCalculating(true);
+      return;
+    }
 
-    const connect = () => {
-      // Don't open a new connection if one is already open
-      if (wsRef.current?.readyState === WebSocket.OPEN) return;
+    const duration = Math.round(performance.now() - startTimeRef.current);
+    setIsCalculating(false);
+    setCalcProgress(0);
+    setCalcTime(duration);
 
-      console.log("Attempting to connect to WebSocket...");
-      const ws = new WebSocket(WS_URL);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        if (isMounted && wsRef.current?.readyState === WebSocket.OPEN) {
-          console.log("WebSocket Connected!");
-          setIsConnected(true);
-          // Clear any pending reconnects just in case
-          if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
-        }
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data);
-
-          // Handle progress updates
-          if (message.type === "progress") {
-            setCalcProgress(message.data.progress || 0);
-            setEta(message.data.eta);
-            // Another tab's reply may have cleared this while the sweep still runs
-            setIsCalculating(true);
-            return;
-          }
-
-          const duration = Math.round(performance.now() - startTimeRef.current);
-          setIsCalculating(false);
-          setCalcProgress(0);
-          setCalcTime(duration);
-
-          if (message.type === "results") {
-            setSimulatorResults({
-              trajectories: message.data.trajectories || [],
-              closeTrajectories: message.data.closeTrajectories || [],
-              farTrajectories: message.data.farTrajectories || [],
-              bestTrajectory: message.data.bestTrajectory || null,
-              bestInfo: message.data.bestInfo || null,
-              robustnessData: message.data.robustnessData || [],
-              costData: message.data.costData || [],
-            });
-          } else if (message.type === "sweepResults") {
-            setSweepResults(message.data || []);
-          } else if (message.type === "surfaceResults") {
-            setSurfaceResults(message.data || {});
-          } else if (message.type === "optimalResults") {
-            setOptimalResults({
-              trajectories: message.data.trajectories || [],
-              bestTrajectory: message.data.bestTrajectory || null,
-              errorRoom: message.data.errorRoom || null,
-              pitchScores: message.data.pitchScores || [],
-            });
-          } else if (message.type === "shotTestResults") {
-            setShotTestResults({ ...message.data, receivedAt: performance.now() });
-          } else if (message.type === "calibrationResults") {
-            setCalibrationReply(message.data || null);
-          }
-        } catch (e) {
-          console.error("Failed to parse backend response", e);
-          setIsCalculating(false);
-        }
-      };
-
-      ws.onclose = () => {
-        if (isMounted) {
-          setIsConnected(false);
-          setIsCalculating(false); // Stop any loading spinners if backend dies
-          console.log("WebSocket Disconnected. Reconnecting in 3 seconds...");
-          
-          // Try to reconnect after 3 seconds
-          reconnectTimeoutRef.current = setTimeout(connect, 3000);
-        }
-      };
-
-      ws.onerror = () => {
-        if (isMounted) setIsCalculating(false);
-        // We don't reconnect here because 'onclose' will immediately fire after 'onerror'
-      };
-    };
-
-    // Kick off the initial connection
-    connect();
-
-    // Cleanup function when the component unmounts
-    return () => {
-      isMounted = false;
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-      }
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
-    };
-  }, []);
-
-  const sendMessage = useCallback((payload: any, showTime = false) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(payload));
-
-      if (showTime) {
-        setIsCalculating(true);
-        setCalcProgress(0);
-        startTimeRef.current = performance.now();
-      }
+    if (message.type === "results") {
+      setSimulatorResults({
+        trajectories: message.data.trajectories || [],
+        closeTrajectories: message.data.closeTrajectories || [],
+        farTrajectories: message.data.farTrajectories || [],
+        bestTrajectory: message.data.bestTrajectory || null,
+        bestInfo: message.data.bestInfo || null,
+        robustnessData: message.data.robustnessData || [],
+        costData: message.data.costData || [],
+      });
+    } else if (message.type === "quickShotResults") {
+      setQuickShot(message.data);
+    } else if (message.type === "sweepResults") {
+      setSweepResults(message.data || []);
+    } else if (message.type === "surfaceResults") {
+      setSurfaceResults(message.data || {});
+    } else if (message.type === "optimalResults") {
+      setOptimalResults({
+        trajectories: message.data.trajectories || [],
+        bestTrajectory: message.data.bestTrajectory || null,
+        errorRoom: message.data.errorRoom || null,
+        pitchScores: message.data.pitchScores || [],
+      });
+    } else if (message.type === "shotTestResults") {
+      setShotTestResults({ ...message.data, receivedAt: performance.now() });
+    } else if (message.type === "calibrationResults") {
+      setCalibrationReply(message.data || null);
     }
   }, []);
+
+  const handleLost = useCallback(() => setIsCalculating(false), []);
+  const { isConnected, isLost, send } = useSolver(handleMessage, handleLost);
+
+  const sendMessage = useCallback((payload: any, showTime = false) => {
+    if (send(payload) && showTime) {
+      setIsCalculating(true);
+      setCalcProgress(0);
+      startTimeRef.current = performance.now();
+    }
+  }, [send]);
 
   // Update shared config helper
   const updateConfig = useCallback(
@@ -360,18 +258,24 @@ export default function App() {
               <span
                 className={`status-dot ${isConnected ? "connected" : "disconnected"}`}
               />
-              <span className="connection-text">{isConnected ? "Solver connected" : "Connecting…"}</span>
+              <span className="connection-text">{SOLVES_HERE ? (isConnected ? "Solver ready" : "Loading…") : isConnected ? "Solver connected" : "Connecting…"}</span>
             </span>
           </div>
         </header>
         <div className={`activity-bar ${isCalculating ? "on" : ""}`} />
       </div>
 
-      {!isConnected && (
+      {!isConnected && !SOLVES_HERE && (
         <div className="offline-banner" role="alert">
           <strong>No solver at {WS_URL.replace("ws://", "")}.</strong>
           Start it with <code>{import.meta.env.DEV ? "npm run dev" : "Start-App.bat"}</code>; this
           page reconnects on its own every 3 s.
+        </div>
+      )}
+
+      {isLost && SOLVES_HERE && (
+        <div className="offline-banner" role="alert">
+          <strong>The solver did not load.</strong> Check the internet connection and open the page again.
         </div>
       )}
 
@@ -388,8 +292,19 @@ export default function App() {
         {/* Main Content */}
         <main className="main-content">
           <div className="content-wrapper">
+            <Suspense fallback={<div className="empty-state view-loading">Loading…</div>}>
             <div className="view-enter" key={activeTab}>
 
+            {activeTab === "quick" && (
+              <QuickShotView
+                isConnected={isConnected}
+                result={quickShot}
+                sendMessage={sendMessage}
+                sharedConfig={sharedConfig}
+                updateConfig={updateConfig}
+                mechanism={exportMechanism}
+              />
+            )}
             {activeTab === "simulator" && (
               <TrajectoryVisualizer
                 isConnected={isConnected}
@@ -455,6 +370,7 @@ export default function App() {
               />
             )}
             </div>
+            </Suspense>
           </div>
         </main>
       </div>

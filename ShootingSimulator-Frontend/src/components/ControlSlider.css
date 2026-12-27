@@ -179,3 +179,26 @@
 .slider-range:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--accent-team);
 }
+
+/* ---- Fingers ---- */
+@media (pointer: coarse) {
+  .slider-range {
+    height: 32px;
+  }
+
+  .slider-range::-webkit-slider-thumb {
+    width: 26px;
+    height: 26px;
+    margin-top: -11px;
+  }
+
+  .slider-range::-moz-range-thumb {
+    width: 26px;
+    height: 26px;
+  }
+
+  /* An iPhone zooms the page into any text field smaller than this */
+  .slider-input {
+    font-size: 16px;
+  }
+}

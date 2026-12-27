@@ -9,6 +9,7 @@
     <version>1.0-SNAPSHOT</version>
 
     <properties>
+        <teavm.version>0.17.1</teavm.version>
         <!-- The version the WPILib 2026 installer brings, so a robot programmer's PC already has it -->
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -36,6 +37,19 @@
             <version>1.18.42</version>
             <scope>provided</scope>
         </dependency>
+        <!-- Only to build the solver for the browser (web/); the app on the PC does not need them -->
+        <dependency>
+            <groupId>org.teavm</groupId>
+            <artifactId>teavm-jso</artifactId>
+            <version>${teavm.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.teavm</groupId>
+            <artifactId>teavm-extension-spi</artifactId>
+            <version>${teavm.version}</version>
+            <scope>provided</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
@@ -47,6 +61,9 @@
     <build>
         <finalName>shooting-simulator</finalName>
         <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
             <!-- The built frontend, which app.App serves. Missing until "vite build" ran; only the app needs it. -->
             <resource>
                 <directory>../ShootingSimulator-Frontend/dist</directory>
@@ -108,5 +125,44 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- "mvnw process-classes -Pweb" turns the solver into JavaScript: target/web/solver.js -->
+        <profile>
+            <id>web</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.teavm</groupId>
+                    <artifactId>teavm-classlib</artifactId>
+                    <version>${teavm.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.teavm</groupId>
+                        <artifactId>teavm-maven-plugin</artifactId>
+                        <version>${teavm.version}</version>
+                        <executions>
+                            <execution>
+                                <phase>process-classes</phase>
+                                <goals>
+                                    <goal>compile</goal>
+                                </goals>
+                                <configuration>
+                                    <mainClass>com.shooting_simulator.web.WebSolver</mainClass>
+                                    <targetDirectory>${project.build.directory}/web</targetDirectory>
+                                    <targetFileName>solver.js</targetFileName>
+                                    <jsModuleType>ES2015</jsModuleType>
+                                    <optimizationLevel>ADVANCED</optimizationLevel>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
 </project>

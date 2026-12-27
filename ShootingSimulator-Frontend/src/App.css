@@ -309,6 +309,11 @@
   }
 }
 
+/* Only when it takes long enough to notice */
+.view-loading {
+  animation: view-in var(--dur-med) ease 300ms backwards;
+}
+
 .sweep-view,
 .surface-view {
   display: flex;

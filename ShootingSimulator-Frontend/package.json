@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "app": "node scripts/launch.mjs",
     "dev": "node scripts/launch.mjs --dev",
+    "build:phone": "node scripts/phone.mjs",
+    "dev:phone": "node scripts/phone.mjs --dev",
     "lint": "eslint .",
     "preview": "vite preview",
     "generate:mechanism": "node scripts/generate-mechanism.mjs"

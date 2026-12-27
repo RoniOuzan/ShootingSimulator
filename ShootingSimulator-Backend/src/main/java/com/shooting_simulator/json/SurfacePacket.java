@@ -1,11 +1,10 @@
 package com.shooting_simulator.json;
 
-import com.shooting_simulator.SimulatorServer;
 import com.shooting_simulator.simulation.*;
 import com.shooting_simulator.simulation.obstacles.Obstacle;
 import com.shooting_simulator.simulation.records.*;
 import com.shooting_simulator.util.math.geometry.Translation2d;
-import org.java_websocket.WebSocket;
+import com.shooting_simulator.util.Parallel;
 
 import java.util.Arrays;
 import java.util.List;
@@ -34,7 +33,7 @@ public class SurfacePacket implements DataPacket {
     public String settings;
 
     @Override
-    public void handle(WebSocket conn, SimulatorServer server) {
+    public void handle(ReplySender replies) {
         System.out.println("Simulating Surface...");
 
         double distanceStep = this.sweepBounds.distStep();
@@ -56,7 +55,7 @@ public class SurfacePacket implements DataPacket {
         List<Double> centerDistances = midpoints(distances);
         List<Double> centerRadialVels = midpoints(radialVels);
 
-        Progress progress = new Progress(conn, server,
+        Progress progress = new Progress(replies,
                 distances.size() * radialVels.size() + centerDistances.size() * centerRadialVels.size());
 
         SurfacePayload grid = sweep(distances, radialVels, progress);
@@ -65,7 +64,7 @@ public class SurfacePacket implements DataPacket {
         System.out.println("Simulation Complete. Success rate: " + progress.successCount.get() + "/" + progress.totalSteps
                 + " (grid and cell centres)");
 
-        server.sendPacket(conn, "surfaceResults", grid.with(centers, this.settings));
+        replies.send("surfaceResults", grid.with(centers, this.settings));
     }
 
     /** Whole steps that fit in the range; the small extra keeps rounding from dropping the last one. */
@@ -94,7 +93,7 @@ public class SurfacePacket implements DataPacket {
         Double[][] velTolNegData = new Double[numDistances][numRadialVels];
         Double[][] ellipseAngleData = new Double[numDistances][numRadialVels];
 
-        IntStream.range(0, numDistances * numRadialVels).parallel().forEach(step -> {
+        Parallel.range(numDistances * numRadialVels).forEach(step -> {
             int dIdx = step / numRadialVels;
             int rIdx = step % numRadialVels;
 
@@ -126,17 +125,15 @@ public class SurfacePacket implements DataPacket {
 
     /** Streams "progress" packets (percent done and ETA) across both sweeps. */
     private static class Progress {
-        private final WebSocket conn;
-        private final SimulatorServer server;
+        private final ReplySender replies;
         private final int totalSteps;
         private final long startTimeMs = System.currentTimeMillis();
         private final AtomicInteger currentStep = new AtomicInteger(0);
         private final AtomicInteger lastReportedProgress = new AtomicInteger(-1);
         private final AtomicInteger successCount = new AtomicInteger(0);
 
-        Progress(WebSocket conn, SimulatorServer server, int totalSteps) {
-            this.conn = conn;
-            this.server = server;
+        Progress(ReplySender replies, int totalSteps) {
+            this.replies = replies;
             this.totalSteps = totalSteps;
         }
 
@@ -151,7 +148,7 @@ public class SurfacePacket implements DataPacket {
                         long elapsedTimeMs = System.currentTimeMillis() - startTimeMs;
                         long estimatedTotalTimeMs = (long) (((double) elapsedTimeMs / completed) * totalSteps);
                         long eta = Math.max(0, estimatedTotalTimeMs - elapsedTimeMs);
-                        server.sendPacket(conn, "progress", new ProgressPayload(progress, eta));
+                        replies.send("progress", new ProgressPayload(progress, eta));
                     }
                 }
             }
