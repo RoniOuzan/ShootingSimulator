@@ -78,8 +78,9 @@ function readText(path) {
 function installPackages() {
   const lock = fingerprint(FRONTEND, ["package.json", "package-lock.json"]);
   if (existsSync(VITE) && readText(INSTALLED_FROM) === lock) return;
-  run("Installing the page's packages...", "npm install --no-audit --no-fund", FRONTEND);
-  writeFileSync(INSTALLED_FROM, fingerprint(FRONTEND, ["package.json", "package-lock.json"]));
+  // --no-save: npm versions write package-lock.json differently, and GitHub's refuses what some others write
+  run("Installing the page's packages...", "npm install --no-save --no-audit --no-fund", FRONTEND);
+  writeFileSync(INSTALLED_FROM, lock);
 }
 
 function build(jdk) {
