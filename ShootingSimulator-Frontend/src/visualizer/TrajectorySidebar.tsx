@@ -1,4 +1,4 @@
-import ControlSlider from "../components/ControlSlider";
+import DistanceSlider from "../components/DistanceSlider";
 import { Lock, Unlock } from "../components/Icons";
 import { parseVelocityVector, type Trajectory } from "../types";
 
@@ -58,7 +58,7 @@ export default function TrajectorySidebar({
               <div className="stat">
                 <span className="stat-label">Pitch</span>
                 <span className="stat-value">
-                  {parsedVelocity.angle.toFixed(4)}
+                  {parsedVelocity.angle.toFixed(2)}
                   <small>°</small>
                 </span>
               </div>
@@ -89,7 +89,7 @@ export default function TrajectorySidebar({
               ? "Waiting for the solver to connect."
               : status === "solving"
                 ? "Solving…"
-                : "No shot reaches the target inside the shooter limits. Try widening the pitch or velocity range."}
+                : "No shot reaches the target inside the shooter limits. Try moving closer, or a wider pitch or velocity range."}
           </div>
         )}
       </div>
@@ -113,23 +113,20 @@ export default function TrajectorySidebar({
 
       <div className="tab-config-card">
         <h3>Shooter distance</h3>
-        <ControlSlider
-          label="Shooter X"
-          value={initialX}
-          min={-20} max={0} step={0.1}
-          unit="m"
+        <DistanceSlider
+          initialX={initialX}
+          setInitialX={setInitialX}
           disabled={isLockedOriginX}
-          hint={isLockedOriginX ? "Unlock Shooter X below to change it" : "Or drag the shooter on the field"}
-          onChange={setInitialX}
+          hint={isLockedOriginX ? "Unlock the shooter's distance below to change it" : "Or drag the shooter on the field"}
         />
       </div>
 
       <div className="tab-config-card">
-        <h3>Canvas locks</h3>
+        <h3>Lock while dragging</h3>
         <div className="lock-row">
-          <LockToggle name="Target" axis="Y" locked={isLockedY} onToggle={() => setIsLockedY(!isLockedY)} />
-          <LockToggle name="Shooter" axis="X" locked={isLockedOriginX} onToggle={() => setIsLockedOriginX(!isLockedOriginX)} />
-          <LockToggle name="Shooter" axis="Y" locked={isLockedOriginY} onToggle={() => setIsLockedOriginY(!isLockedOriginY)} />
+          <LockToggle name="Target" axis="height" locked={isLockedY} onToggle={() => setIsLockedY(!isLockedY)} />
+          <LockToggle name="Shooter" axis="distance" locked={isLockedOriginX} onToggle={() => setIsLockedOriginX(!isLockedOriginX)} />
+          <LockToggle name="Shooter" axis="height" locked={isLockedOriginY} onToggle={() => setIsLockedOriginY(!isLockedOriginY)} />
         </div>
       </div>
     </aside>

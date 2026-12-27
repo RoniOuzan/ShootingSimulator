@@ -13,6 +13,7 @@ import SurfaceSweepCharts from "./SurfaceSweepCharts";
 import { TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
 import { Play } from "../components/Icons";
+import StaleNote from "../components/StaleNote";
 
 // ── Configuration Constants ──────────────────────────────────────────────────
 export const REGIME_MARGIN = 0.05;
@@ -286,7 +287,7 @@ export default function SurfaceSweepView({
   isConnected,
   surfaceData,
   sendMessage,
-  sharedConfig,
+  sharedConfig: currentConfig,
   isCalculating,
   calcProgress,
   eta,
@@ -299,6 +300,15 @@ export default function SurfaceSweepView({
   const [maxRadialVel, setMaxRadialVel] = usePersistedState("surface_maxRadialVel", 4);
   const [radialVelStep, setRadialVelStep] = usePersistedState("surface_radialVelStep", 0.2);
   const [simulationType, setSimulationType] = usePersistedState<SimulationType>("sweep_simulationType", "CENTER");
+
+  const sweepBounds = { minDist, maxDist, distStep, minRadialVel, maxRadialVel, radialVelStep };
+  // The sweep sets its own radial velocities, so the sidebar's does not make a surface out of date
+  const settings = JSON.stringify({ ...currentConfig, origin: { ...currentConfig.origin, radialVelocity: 0 }, simulationType, sweepBounds });
+  const isStale = surfaceData?.settings != null && surfaceData.settings !== settings;
+  // Fit and export with the settings the surface was made with. The sliders may have moved since, and new pivot or
+  // flywheel limits on an old fit would be wrong robot code.
+  const surfaceConfig = useMemo<SharedConfig | null>(() => (surfaceData?.settings ? JSON.parse(surfaceData.settings) : null), [surfaceData]);
+  const sharedConfig = surfaceConfig ?? currentConfig;
 
   const boundaryKey = VAR_KEYS.find(k => TARGET_VARIABLES[k].isBoundaryAxis) || VAR_KEYS[0];
 
@@ -487,27 +497,21 @@ export default function SurfaceSweepView({
         type: "surface",
         data: {
           simulationType,
-          ...sharedConfig,
+          ...currentConfig,
           physicalValues: {
-            ...sharedConfig.hardware,
-            ...sharedConfig.aerodynamics,
+            ...currentConfig.hardware,
+            ...currentConfig.aerodynamics,
           },
-          sweepBounds: {
-            minDist,
-            maxDist,
-            distStep,
-            minRadialVel,
-            maxRadialVel,
-            radialVelStep,
-          },
+          sweepBounds,
+          settings,
         },
       },
       true
     );
   };
 
-  const distPoints = Math.max(0, Math.ceil((maxDist - minDist) / distStep) + 1);
-  const velPoints = Math.max(0, Math.ceil((maxRadialVel - minRadialVel) / radialVelStep) + 1);
+  const distPoints = Math.max(0, Math.floor((maxDist - minDist) / distStep + 1e-9) + 1);
+  const velPoints = Math.max(0, Math.floor((maxRadialVel - minRadialVel) / radialVelStep + 1e-9) + 1);
   const totalPoints = distPoints * velPoints;
   const hasData = exportDataset.normal.length + exportDataset.min.length + exportDataset.max.length > 0;
 
@@ -541,6 +545,12 @@ export default function SurfaceSweepView({
             />
           )}
 
+          {isStale && !isCalculating && (
+            <StaleNote>
+              The code and charts below still use the settings this surface was made with. Generate it again to update them.
+            </StaleNote>
+          )}
+
           <SurfaceSweepCharts
             data={surfaceData}
             values={values}
@@ -548,21 +558,21 @@ export default function SurfaceSweepView({
             validation={validation}
             models={models}
             hardware={sharedConfig.hardware}
-          />
-
-          {hasData && (
-            <CodeExporter
-              models={models}
-              sharedConfig={sharedConfig}
-              sweepGrid={sweepGrid}
-              mechanism={exportMechanism}
-              datasetCounts={{
-                normal: exportDataset.normal.length,
-                min: exportDataset.min.length,
-                max: exportDataset.max.length,
-              }}
-            />
-          )}
+          >
+            {hasData && (
+              <CodeExporter
+                models={models}
+                sharedConfig={sharedConfig}
+                sweepGrid={sweepGrid}
+                mechanism={exportMechanism}
+                datasetCounts={{
+                  normal: exportDataset.normal.length,
+                  min: exportDataset.min.length,
+                  max: exportDataset.max.length,
+                }}
+              />
+            )}
+          </SurfaceSweepCharts>
         </div>
       </div>
 

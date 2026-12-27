@@ -7,7 +7,6 @@ import {
   type SharedConfig,
   type Trajectory,
   type TrajectoryCouple,
-  type Translation2d,
 } from "../types";
 import { TrajectoryCanvas } from "../visualizer/TrajectoryCanvas";
 import CostChart from "../visualizer/CostChart";
@@ -54,11 +53,8 @@ export default function OptimalShotView({
   );
   const [isLockedY, setIsLockedY] = usePersistedState("traj_lockY", false);
 
-  // Viewport States for the Trajectory Canvas
-  const DEFAULT_ZOOM = 100;
-  const DEFAULT_PAN = { x: 680, y: 50 };
-  const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
-  const [pan, setPan] = useState<Translation2d>(DEFAULT_PAN);
+  // The canvas frames the shot by itself until you zoom or pan; a new key starts it over
+  const [viewKey, setViewKey] = useState(0);
 
   const lastSendTime = useRef<number>(0);
   const sendTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -98,11 +94,6 @@ export default function OptimalShotView({
     }
   }, [isConnected, sharedConfig, sendMessage, initialX]);
 
-  const resetView = () => {
-    setZoom(DEFAULT_ZOOM);
-    setPan(DEFAULT_PAN);
-  };
-
   const trajectories: TrajectoryCouple[] = results.trajectories;
   const trajectoryGroups = useMemo(() => {
     const step = Math.max(1, Math.round(results.trajectories.length / PATHS_SHOWN));
@@ -124,7 +115,7 @@ export default function OptimalShotView({
               The shot with the most room for error, anywhere in the target.
             </span>
           </div>
-          <CanvasControls onReset={resetView} />
+          <CanvasControls onReset={() => setViewKey((key) => key + 1)} />
         </div>
 
         <section className="view-panel flush canvas">
@@ -138,15 +129,13 @@ export default function OptimalShotView({
           </header>
           <div className="canvas-frame">
           <TrajectoryCanvas
+            key={viewKey}
             initialX={initialX}
             setInitialX={setInitialX}
             sharedConfig={sharedConfig}
             updateConfig={updateConfig}
             trajectoryGroups={trajectoryGroups}
-            zoom={zoom}
-            setZoom={setZoom}
-            pan={pan}
-            setPan={setPan}
+            bestTrajectory={results.bestTrajectory}
             isLockedY={isLockedY}
             isLockedOriginX={isLockedOriginX}
             isLockedOriginY={isLockedOriginY}

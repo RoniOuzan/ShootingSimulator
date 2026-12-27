@@ -1,5 +1,5 @@
 import PlotlyComponent from "react-plotly.js";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { ModelState } from "./CodeExporter";
 import { 
   type ValidationResult, 
@@ -18,6 +18,8 @@ interface SurfaceSweepChartsProps {
     max: ModelState | null;
   };
   hardware: { minAngle: number; maxAngle: number }; // <-- Added hardware prop
+  /** Goes between the accuracy table and the charts. */
+  children?: ReactNode;
 }
 
 const Plot = (PlotlyComponent as any).default || PlotlyComponent;
@@ -98,6 +100,7 @@ export default function SurfaceSweepCharts({
   validation,
   models,
   hardware,
+  children,
 }: SurfaceSweepChartsProps) {
   const { distances, radialVels, angleMatrix, velocityMatrix } = data;
 
@@ -191,6 +194,7 @@ export default function SurfaceSweepCharts({
       {(validation.normal || validation.min || validation.max) && (
         <AccuracyPanel validation={validation} models={models} />
       )}
+      {children}
       <div className="surface-grid">
         {VAR_KEYS.map((key) => {
           const config = TARGET_VARIABLES[key];
@@ -269,7 +273,7 @@ function AccuracyPanel({ validation, models }: { validation: ValidationResult; m
       <div className="accuracy-head">
         <span className="quality-dot" style={{ background: QUALITY_TONE[worst] }} />
         <h3 className="panel-title">Polynomial fit accuracy</h3>
-        <span className="panel-sub">{QUALITY_LABEL[worst]} · where the robot may shoot, 99% of points are within the error shown</span>
+        <span className="panel-sub">{QUALITY_LABEL[worst]} · error that 99% of the points the robot may shoot from stay within</span>
       </div>
 
       <div className="accuracy-scroll">
@@ -297,12 +301,10 @@ function AccuracyPanel({ validation, models }: { validation: ValidationResult; m
                     const deg = r.model.degrees[key];
                     const tone = QUALITY_TONE[getQualityColor(key, parseFloat(m.error))];
                     return (
-                      <td key={r.label} title={`Worst point ${m.maxError}${config.unit}, RMSE ${m.rmse}${config.unit}`}>
+                      <td key={r.label} title={`Worst point ${m.maxError}${config.unit}, RMSE ${m.rmse}${config.unit}, ${deg === null ? "held at the limit" : `R² ${m.r2}%, degree ${deg}`}`}>
                         <span className="cell">
                           <span className="quality-dot" style={{ background: tone }} />
-                          <b>{m.error}{config.unit}</b>
-                          <span className="r2">{m.r2}%</span>
-                          <span className="deg">{deg === null ? "const" : `d${deg}`}</span>
+                          <b>{m.error}{config.unit === "°" ? "" : " "}{config.unit}</b>
                         </span>
                       </td>
                     );

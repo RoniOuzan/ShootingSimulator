@@ -1,7 +1,7 @@
 /* ── CodeExporter.css ────────────────────────────────────────────────────── */
 
 .code-exporter-wrapper {
-  margin-top: 16px;
+  margin-bottom: 16px;
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-lg);
@@ -12,19 +12,35 @@
 }
 
 /* Header */
+.exporter-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 14px 16px 8px;
+}
+
+.exporter-about {
+  margin: 0;
+  padding: 0 16px 12px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
 .exporter-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 8px 10px 8px 8px;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 4px 16px 10px;
 }
 
 .exporter-tabs {
   display: flex;
-  flex-wrap: wrap; /* four file tabs don't fit beside the copy button on narrow panels */
+  flex-wrap: wrap; /* the file names rarely fit on one row */
   min-width: 0;
   gap: 2px;
   padding: 2px;
@@ -32,17 +48,13 @@
   border-radius: var(--radius-md);
 }
 
-/* Stacked, so the file tabs keep enough width for two rows */
+/* On a row of their own when the file tabs fill theirs */
 .exporter-actions {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  flex-shrink: 0;
-  gap: 6px;
-}
-
-.exporter-actions .copy-btn {
-  justify-content: center;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 /* File tabs */
@@ -120,69 +132,7 @@
   font-size: 0.8rem;
   line-height: 1.65;
   overflow: auto;
-  height: 480px;
+  height: 380px;
   font-family: var(--font-mono);
   tab-size: 4;
-}
-
-/* Footer */
-.exporter-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 10px 16px;
-  background: var(--bg-panel);
-  border-top: 1px solid var(--border-subtle);
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
-}
-
-.status-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.exporter-footer .status-dot {
-  width: 8px;
-  height: 8px;
-}
-
-.status-dot.calibrated {
-  background: var(--status-good);
-}
-
-.status-dot.waiting {
-  background: var(--status-warn);
-}
-
-.status-text {
-  font-weight: 600;
-}
-
-.status-text.calibrated {
-  color: var(--text-primary);
-}
-
-.status-text.waiting {
-  color: var(--status-warn);
-}
-
-.footer-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 20px;
-  font-variant-numeric: tabular-nums;
-}
-
-.metric-highlight {
-  color: var(--text-value);
-  font-family: var(--font-mono);
-  font-weight: 500;
-}
-
-.accent-text {
-  color: var(--accent-team);
 }

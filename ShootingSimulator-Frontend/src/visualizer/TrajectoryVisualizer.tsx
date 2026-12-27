@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { usePersistedState } from "../hooks/usePersistedState";
-import { parseVelocityVector, type SharedConfig, type SimulationResults, type Translation2d } from "../types";
+import { parseVelocityVector, type SharedConfig, type SimulationResults } from "../types";
 import CostChart from "./CostChart";
 import RobustnessChart from "./RobustnessChart";
 import TrajectorySidebar from "./TrajectorySidebar";
@@ -40,11 +40,8 @@ export default function TrajectoryVisualizer({
   );
   const [isLockedY, setIsLockedY] = usePersistedState("traj_lockY", false);
 
-  // Viewport States
-  const DEFAULT_ZOOM = 100;
-  const DEFAULT_PAN = { x: 680, y: 50 };
-  const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
-  const [pan, setPan] = useState<Translation2d>(DEFAULT_PAN);
+  // The canvas frames the shot by itself until you zoom or pan; a new key starts it over
+  const [viewKey, setViewKey] = useState(0);
 
   const lastSendTime = useRef<number>(0);
   const sendTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -84,11 +81,6 @@ export default function TrajectoryVisualizer({
     }
   }, [isConnected, sharedConfig, sendMessage, initialX]);
 
-  const resetView = () => {
-    setZoom(DEFAULT_ZOOM);
-    setPan(DEFAULT_PAN);
-  };
-
   return (
     <div className="sweep-view">
       <div className="charts-area">
@@ -99,12 +91,13 @@ export default function TrajectoryVisualizer({
               Aims at the target centre and re-solves on every change.
             </span>
           </div>
-          <CanvasControls onReset={resetView} />
+          <CanvasControls onReset={() => setViewKey((key) => key + 1)} />
         </div>
 
         <section className="view-panel flush canvas">
           <div className="canvas-frame">
           <TrajectoryCanvas
+            key={viewKey}
             initialX={initialX}
             setInitialX={setInitialX}
             sharedConfig={sharedConfig}
@@ -121,10 +114,7 @@ export default function TrajectoryVisualizer({
                 lineWidth: 3,
               },
             ]}
-            zoom={zoom}
-            setZoom={setZoom}
-            pan={pan}
-            setPan={setPan}
+            bestTrajectory={results.bestTrajectory}
             isLockedY={isLockedY}
             isLockedOriginX={isLockedOriginX}
             isLockedOriginY={isLockedOriginY}

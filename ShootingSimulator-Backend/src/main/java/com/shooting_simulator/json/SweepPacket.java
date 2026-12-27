@@ -25,6 +25,9 @@ public class SweepPacket implements DataPacket {
 
     public String resolutionMode;
 
+    /** Sent back as it came, so the frontend knows which settings the sweep was made with. */
+    public String settings;
+
     @Override
     public void handle(WebSocket conn, SimulatorServer server) {
         List<DistancePoint> sweepData = new ArrayList<>();
@@ -33,7 +36,8 @@ public class SweepPacket implements DataPacket {
         double maxDistance = (sweepBounds != null) ? sweepBounds.maxDist() : 8.0;
         double distanceStep = (sweepBounds != null) ? sweepBounds.distStep() : 0.05;
 
-        int totalSteps = (int) Math.ceil((maxDistance - minDistance) / distanceStep) + 1;
+        // Whole steps that fit in the range; the small extra keeps rounding from dropping the last one
+        int totalSteps = (int) ((maxDistance - minDistance) / distanceStep + 1e-9) + 1;
         int currentStep = 0;
         int lastReportedProgress = -1;
 
@@ -43,7 +47,8 @@ public class SweepPacket implements DataPacket {
         Double prevAngle = null;
         Double prevVel = null;
 
-        for (double x = minDistance; x <= maxDistance; x += distanceStep) {
+        for (int i = 0; i < totalSteps; i++) {
+            double x = minDistance + i * distanceStep;
             ShooterState state = this.origin.getState(-x);
 
             Chooser chooser = SimulationType.valueOf(this.simulationType).create(
@@ -100,7 +105,7 @@ public class SweepPacket implements DataPacket {
             }
         }
 
-        server.sendPacket(conn, "sweepResults", new SweepPayload(sweepData));
+        server.sendPacket(conn, "sweepResults", new SweepPayload(this.settings, sweepData));
     }
 
     public record DistancePoint(
@@ -109,7 +114,7 @@ public class SweepPacket implements DataPacket {
             Double angleDerivative, Double velocityDerivative
     ) {}
 
-    public record SweepPayload(List<DistancePoint> data) {}
+    public record SweepPayload(String settings, List<DistancePoint> data) {}
     public record SweepBounds(double minDist, double maxDist, double distStep) {}
 
     // Updated Record

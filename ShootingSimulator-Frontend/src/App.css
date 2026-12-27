@@ -7,7 +7,8 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
-  width: 100vw;
+  height: 100dvh;
+  width: 100%;
   background: var(--bg-base);
 }
 
@@ -350,17 +351,8 @@
 }
 
 .view-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 0.8rem;
   color: var(--text-tertiary);
-}
-
-@media (max-width: 1500px) {
-  .hint-keys {
-    display: none;
-  }
 }
 
 .header-actions {
@@ -386,6 +378,12 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+@media (max-width: 1500px) {
+  .hint-keys {
+    display: none;
+  }
 }
 
 .charts-content {
@@ -471,7 +469,7 @@
 
 .panel-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -497,6 +495,22 @@
   width: 12px;
   height: 3px;
   border-radius: 2px;
+}
+
+/* Over a result made with other settings than the current ones */
+.stale-note {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid rgba(240, 160, 75, 0.35);
+  border-radius: var(--radius-lg);
+  background: rgba(240, 160, 75, 0.08);
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.stale-note strong {
+  font-weight: 600;
+  color: var(--status-warn);
 }
 
 /* Empty / waiting states inside panels */
@@ -743,28 +757,10 @@
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   border: 1px solid var(--border-subtle);
-  position: relative;
-  overflow: hidden;
 }
 
-.readout::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 14px;
-  bottom: 14px;
-  width: 2px;
-  border-radius: 0 2px 2px 0;
-  background: var(--accent-team);
-  transition: background-color var(--dur-med) ease;
-}
-
-.readout.empty::before {
-  background: var(--status-bad);
-}
-
-.readout.pending::before {
-  background: var(--text-tertiary);
+.readout.empty {
+  border-color: var(--status-bad);
 }
 
 .readout-label {
@@ -914,7 +910,7 @@
 /* Surface map */
 .surface-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -932,12 +928,14 @@
 
 .accuracy-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   margin-bottom: 12px;
 }
 
 .quality-dot {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -993,7 +991,7 @@
 
 .accuracy-table .cell {
   display: inline-grid;
-  grid-template-columns: 8px 8ch 7ch 5ch;
+  grid-template-columns: 8px auto;
   align-items: center;
   gap: 8px;
 }
@@ -1002,12 +1000,128 @@
   font-family: var(--font-mono);
   font-weight: 500;
   color: var(--text-value);
-  text-align: right;
 }
 
-.accuracy-table .r2,
-.accuracy-table .deg {
-  font-family: var(--font-mono);
-  color: var(--text-tertiary);
-  text-align: right;
+/* ---------- Narrow windows, tablets and phones ----------
+   The width is also NARROW in App.tsx. One scrolling column: heading, field, the tab's own cards, then the rest.
+   The configuration becomes a drawer over it. */
+.drawer-btn {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .app-header {
+    gap: 12px;
+    padding: 0 12px;
+  }
+
+  .drawer-btn {
+    display: inline-flex;
+  }
+
+  .brand,
+  .connection-text {
+    display: none;
+  }
+
+  .nav {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .nav-tab .kbd {
+    display: none;
+  }
+
+  .offline-banner {
+    display: block;
+  }
+
+  .app-body {
+    position: relative;
+  }
+
+  .app-body > .shared-sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    max-width: 100%;
+    box-shadow: var(--shadow-pop);
+  }
+
+  .app-body > .shared-sidebar.collapsed {
+    width: 0;
+    border: none;
+    visibility: hidden;
+  }
+
+  .drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 45;
+  }
+
+  .sweep-view,
+  .surface-view {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    grid-auto-rows: max-content;
+    align-items: start;
+    gap: 12px;
+    padding: 16px;
+    overflow-y: auto;
+  }
+
+  .charts-area,
+  .tab-sidebar {
+    display: contents;
+  }
+
+  .charts-area > *,
+  .tab-sidebar > .sidebar-title {
+    grid-column: 1 / -1;
+    min-width: 0;
+    order: 2;
+  }
+
+  .charts-area > .charts-header {
+    order: 0;
+  }
+
+  .charts-area > .view-panel.canvas,
+  .tab-sidebar > * {
+    order: 1;
+  }
+
+  .tab-sidebar > .sidebar-title {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .charts-header {
+    flex-wrap: wrap;
+  }
+
+  .view-heading {
+    flex-basis: 100%;
+  }
+
+  .canvas-frame {
+    height: 360px;
+  }
+
+  .sweep-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .solve-time {
+    display: none;
+  }
 }

@@ -825,12 +825,12 @@ const WPILIB_YEARS: WpilibYear[] = ["2026", "2027"];
 
 type Tab = "preset" | "model" | "generated" | "mechanism" | "logger";
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "preset", label: "ShootingPreset.java", icon: "📦" },
-  { id: "model", label: "ShootingModel.java", icon: "📐" },
-  { id: "generated", label: "GeneratedShooterModel.java", icon: "⚙️" },
-  { id: "mechanism", label: "ShooterMechanism.java", icon: "🔧" },
-  { id: "logger", label: "ShotLogger.java", icon: "📝" },
+const TABS: { id: Tab; file: string; about: string }[] = [
+  { id: "generated", file: "GeneratedShooterModel.java", about: "The fitted shots for your shooter. Replace it every time you generate a new surface." },
+  { id: "model", file: "ShootingModel.java", about: "Aims while driving and decides when it is safe to shoot. Add it once, then replace it only when this app changes it." },
+  { id: "preset", file: "ShootingPreset.java", about: "One shot: pitch, yaw, speed and their feedforward. Add it once." },
+  { id: "mechanism", file: "ShooterMechanism.java", about: "Turns pitch and exit speed into hood angle and wheel speed. Replace it after each calibration." },
+  { id: "logger", file: "ShotLogger.java", about: "Optional. Logs real shots on the robot for the Calibration tab." },
 ];
 
 export default function CodeExporter({
@@ -844,7 +844,7 @@ export default function CodeExporter({
   const [year, setYear] = usePersistedState<WpilibYear>("export_wpilibYear", "2027");
   const [copied, setCopied] = useState(false);
   
-  const hasData = !!models.normal;
+  const active = TABS.find((t) => t.id === tab)!;
 
   // Calculate total points here so we can pass it into the code generator
   const totalPoints = (datasetCounts?.normal ?? 0) + (datasetCounts?.min ?? 0) + (datasetCounts?.max ?? 0);
@@ -863,22 +863,37 @@ export default function CodeExporter({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleDownload = () => {
+    const url = URL.createObjectURL(new Blob([codes[tab]], { type: "text/plain" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = active.file;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="code-exporter-wrapper">
-      
-      {/* Top Bar Navigation */}
+    <section className="code-exporter-wrapper">
+      <header className="exporter-title">
+        <h3 className="panel-title">Robot code</h3>
+        <span className="panel-sub">
+          {totalPoints.toLocaleString()} solved points · hood and wheel{" "}
+          {mechanism?.source ? `calibrated ${mechanism.source.date}` : "not calibrated (hood = pitch, wheel = exit speed)"}
+        </span>
+      </header>
+
       <div className="exporter-header">
         
         {/* Pills Tab Selector */}
         <div className="exporter-tabs">
-          {TABS.map(({ id, label, icon }) => (
+          {TABS.map(({ id, file }) => (
             <button
               key={id}
               onClick={() => setTab(id)}
               className={`tab-btn ${tab === id ? 'active' : ''}`}
+              aria-pressed={tab === id}
             >
-              <span>{icon}</span>
-              {label}
+              {file}
             </button>
           ))}
         </div>
@@ -893,15 +908,16 @@ export default function CodeExporter({
             ))}
           </div>
 
-          {/* Copy Button */}
+          <button className="btn-secondary" onClick={handleDownload}>Download</button>
           <button
             onClick={handleCopy}
             className={`copy-btn ${copied ? 'copied' : ''}`}
           >
-            {copied ? "✓ Copied" : "Copy Source"}
+            {copied ? "Copied" : "Copy code"}
           </button>
         </div>
       </div>
+      <p className="exporter-about">{active.about}</p>
 
       {/* Code Display Area */}
       <pre className="code-display">
@@ -909,30 +925,6 @@ export default function CodeExporter({
           {codes[tab]}
         </code>
       </pre>
-
-      {/* Dashboard Status Footer */}
-      <div className="exporter-footer">
-        <div className="status-group">
-          <div className={`status-dot ${hasData ? 'calibrated' : 'waiting'}`} />
-          <span className={`status-text ${hasData ? 'calibrated' : 'waiting'}`}>
-            {hasData ? "SYSTEM SIMULATED" : "AWAITING SIMULATION DATA"}
-          </span>
-        </div>
-        
-        <div className="footer-metrics">
-          <span title="ShooterMechanism.java: hood angle and wheel speed from the Calibration tab">
-            Hood &amp; wheel:{" "}
-            <span className="metric-highlight">
-              {mechanism?.source ? `calibrated ${mechanism.source.date}` : "not calibrated (hood = pitch, wheel = exit speed)"}
-            </span>
-          </span>
-          {hasData && (
-            <span>
-              Total Dataset: <span className="metric-highlight">{totalPoints.toLocaleString()} points</span>
-            </span>
-          )}
-        </div>
-      </div>
-    </div>
+    </section>
   );
 }

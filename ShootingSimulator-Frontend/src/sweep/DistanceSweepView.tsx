@@ -5,10 +5,11 @@ import { usePersistedState } from "../hooks/usePersistedState";
 import type { SharedConfig, SimulationType } from "../types";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
 import { Play } from "../components/Icons";
+import StaleNote from "../components/StaleNote";
 
 interface Props {
   isConnected: boolean;
-  sweepData: any[];
+  sweepData: any;
   sendMessage: (payload: any, showTime?: boolean) => void;
   sharedConfig: SharedConfig;
   isCalculating: boolean;
@@ -34,6 +35,10 @@ export default function DistanceSweepView({
   const [maxDist, setMaxDist] = usePersistedState("sweep_maxDist", 6);
   const [distStep, setDistStep] = usePersistedState("sweep_distStep", 0.2);
 
+  const sweepBounds = { minDist, maxDist, distStep };
+  const settings = JSON.stringify({ ...sharedConfig, simulationType, sweepBounds });
+  const isStale = sweepData?.settings != null && sweepData.settings !== settings;
+
   const handleCalculate = () => {
     if (!isConnected || isCalculating) return;
 
@@ -42,7 +47,8 @@ export default function DistanceSweepView({
       data: {
         simulationType,
         ...sharedConfig,
-        sweepBounds: { minDist, maxDist, distStep },
+        sweepBounds,
+        settings,
         physicalValues: {
           ...sharedConfig.hardware,
           ...sharedConfig.aerodynamics,
@@ -53,7 +59,8 @@ export default function DistanceSweepView({
     sendMessage(payload, true);
   };
 
-  const pointCount = Math.max(0, Math.ceil((maxDist - minDist) / distStep) + 1);
+  const { radialVelocity } = sharedConfig.origin;
+  const pointCount = Math.max(0, Math.floor((maxDist - minDist) / distStep + 1e-9) + 1);
 
   return (
     <div className="sweep-view">
@@ -62,7 +69,8 @@ export default function DistanceSweepView({
           <div className="view-heading">
             <h2 className="view-title">Distance sweep</h2>
             <span className="view-meta">
-              Best pitch, velocity and error window at each distance from {minDist} to {maxDist} m, standing still.
+              Best pitch, velocity and error window at each distance from {minDist} to {maxDist} m,{" "}
+              {radialVelocity === 0 ? "standing still" : `driving ${radialVelocity > 0 ? "toward" : "away from"} the target at ${Math.abs(radialVelocity)} m/s`}.
             </span>
           </div>
 
@@ -85,6 +93,7 @@ export default function DistanceSweepView({
               message="Sweeping distances"
             />
           )}
+          {isStale && !isCalculating && <StaleNote>Run the sweep again to update these charts.</StaleNote>}
           <DistanceSweepCharts data={sweepData} />
         </div>
       </div>
