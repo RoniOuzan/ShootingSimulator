@@ -6,6 +6,7 @@ import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
 
+import java.net.BindException;
 import java.net.InetSocketAddress;
 import java.util.Collections;
 import java.util.Set;
@@ -54,6 +55,11 @@ public class SimulatorServer extends WebSocketServer {
 
     @Override
     public void onError(WebSocket conn, Exception ex) {
+        if (ex instanceof BindException) {
+            // Another program has the port: nothing would ever work, so don't stay running in the background
+            System.err.println("Port " + getPort() + " is used by another program.");
+            System.exit(1);
+        }
         ex.printStackTrace();
     }
 

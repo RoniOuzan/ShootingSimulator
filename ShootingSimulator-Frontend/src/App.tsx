@@ -370,8 +370,8 @@ export default function App() {
       {!isConnected && (
         <div className="offline-banner" role="alert">
           <strong>No solver at {WS_URL.replace("ws://", "")}.</strong>
-          Start the backend with <code>npm run dev</code>; this page reconnects
-          on its own every 3 s.
+          Start it with <code>{import.meta.env.DEV ? "npm run dev" : "Start-App.bat"}</code>; this
+          page reconnects on its own every 3 s.
         </div>
       )}
 

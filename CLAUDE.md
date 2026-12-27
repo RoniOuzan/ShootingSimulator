@@ -6,24 +6,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An FRC shooter ballistics simulator. A Java backend simulates projectile trajectories (drag, spin, obstacles, shooter hardware limits) and searches for the best shot. A React frontend configures the simulation, visualizes results, and fits polynomial models that it exports as Java code for the robot.
 
-Two independent projects, no shared build:
-- `ShootingSimulator-Backend/`: Java 18, Maven (wrapper included), WebSocket server on `ws://localhost:8080`
+Two projects; only the packaged app joins them (the backend's jar contains the built frontend):
+- `ShootingSimulator-Backend/`: Java 17, Maven (wrapper included), WebSocket server on `ws://localhost:8080`
 - `ShootingSimulator-Frontend/`: React 19 + TypeScript + Vite 8 (React Compiler enabled via Babel), Plotly + Recharts
 
 ## Commands
 
-Everything is driven from the frontend folder (Windows; the scripts call `mvnw.cmd` and `start chrome`):
+Everything is driven from the frontend folder (Windows; the launcher calls `mvnw.cmd`):
 
 ```powershell
 cd ShootingSimulator-Frontend
-npm run dev          # backend (nodemon auto-recompiles on .java changes) + Vite + opens Chrome app window
+npm run app          # the app, same as Start-App.bat: builds what changed, then runs the one jar
+npm run dev          # for editing: Vite + a solver that restarts on .java changes, opens the browser
 npm start            # Vite only (http://localhost:5173)
-npm run start:backend
 npm run build        # tsc -b && vite build (this is the type check)
 npm run lint         # eslint
 ```
 
-`Start-App.bat` at the repo root runs `npm install` if needed, then `npm run dev`. It first runs `taskkill /F /IM java.exe`, which kills **every** Java process on the machine, not only the simulator.
+`Start-App.bat` runs `ShootingSimulator-Frontend/scripts/launch.mjs`, which finds a JDK (JAVA_HOME, PATH, or WPILib's), builds only when the sources' fingerprint differs from `target/built-from.json`, and runs `target/shooting-simulator.jar` (`app/App`). That one program is the solver, the page's server (`PageServer`) and opens the window (`AppWindow`: Chrome, Edge or the default browser). It exits 5 s after the last page disconnects (`IdleWatch`; the wait is for refreshes), and closing the console window stops it too. A second start only opens another window. Never stop other Java programs: the launcher stops only this project's own `SimulatorServer` when an older version left one on port 8080. The page must stay on `http://localhost:5173`, in the app and in dev mode, because localStorage (settings, shots) belongs to that address. `--no-window` starts either mode without the browser. Do not bring back nodemon: it restarts the solver when the console closes, which left it running.
 
 Backend alone:
 
@@ -32,7 +32,7 @@ cd ShootingSimulator-Backend
 .\mvnw.cmd compile exec:java "-Dexec.mainClass=com.shooting_simulator.SimulatorServer"
 ```
 
-The pom compiles for Java 18. `mvnw.cmd` uses `JAVA_HOME`, or `java` on PATH if that is unset, so either must point to JDK 18 or newer.
+The pom compiles for Java 17, which the WPILib 2026 installer brings. `mvnw.cmd` uses `JAVA_HOME`, or `java` on PATH if that is unset, so either must point to JDK 17 or newer.
 
 ### Backend tests (JUnit 5)
 
@@ -54,6 +54,7 @@ cd ShootingSimulator-Backend
 - `ShooterMechanismTest`: the exported hood/wheel conversion must be the same shot as its `ShootingPreset`, its feedforward must match finite differences (including the efficiency's slope), and its sensor-based `willHitTarget` must agree with the physical one.
 - `ShotLoggerTest`: runs the exported `ShotLogger` on `FakeFlywheel`, a made-up robot whose wheel is slowed by every ball and measured with noise: every shot logged once with the right values, none logged when only the setpoint changes. `CalibratorTest` also runs the whole chain, from logged shots to the calibration.
 - `SidewaysDrivingTest`: fires the exported code's shots in its own 3D flight (the simulator is a side view) while the robot also drives sideways: they must land where the shot without sideways motion does, and `willHitTarget` may only say shoot when the ball scores.
+- `AppTest`: when the app stops by itself, and that the page server serves only the page's files.
 - `TestFixtures` holds the shared config, mirroring the frontend's `DEFAULT_CONFIG`.
 
 The frontend has no tests.
