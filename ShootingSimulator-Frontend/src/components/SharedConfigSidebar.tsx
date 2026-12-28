@@ -454,6 +454,7 @@ export default function SharedConfigSidebar({
                 onChange={(v) => updateConfig("hardware", { velocityError: v })}
               />
             </div>
+            <p className="slider-hint">The velocity error is for a shot of 8 m/s, and grows with the speed.</p>
             <div className="field-group-label">Centre's robustness probe step</div>
             <div className="card-row">
               <ControlSlider

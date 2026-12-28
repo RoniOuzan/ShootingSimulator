@@ -64,7 +64,7 @@ public final class ShotTest {
         return Parallel.range(errors.size()).mapToObj(i -> {
             ShotError error = errors.get(i);
             Trajectory trajectory = solver.simulateTrajectory(
-                    Math.max(0, speeds.applyAsDouble(i) + error.speed() * hardware.velocityError),
+                    Math.max(0, speeds.applyAsDouble(i) * (1 + error.speed() * hardware.velocityError / PhysicalValues.ERROR_SPEED)),
                     Rotation2d.fromDegrees(pitch + error.pitch() * hardware.angleError),
                     false, true, shot.isFlat());
             return describe(trajectory, solver.getTarget());

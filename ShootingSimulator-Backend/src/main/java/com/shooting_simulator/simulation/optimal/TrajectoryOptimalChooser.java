@@ -55,11 +55,12 @@ public class TrajectoryOptimalChooser extends Chooser {
     private static final double SCALE_ROOM = 0.1;
 
     /**
-     * Always added per m/s of exit speed, whatever the weights. At a vertical target, shots 10 degrees apart can have
-     * the same room for error. Without this the best one is picked by rounding and jumps around with distance, which
-     * the exported polynomials can't follow.
+     * Always added per m/s of exit speed, whatever the weights: 1 m/s costs as much as 1% of the chance to score. The arc
+     * with the very best chance is a high one, but only by a fraction of a percent, and only if everything is as the
+     * settings say. With an empty battery, a pivot that is less exact, or balls that are not all the same, a lower and
+     * slower shot loses much less. It also spares the battery and is sooner at the target.
      */
-    private static final double PREFER_SLOWER = 0.03;
+    private static final double PREFER_SLOWER = 0.5;
     private static final double SCALE_VELOCITY = 0.1;
     private static final double SCALE_TIME = 1.0;
     private static final double SCALE_ANGLE = 0.01;

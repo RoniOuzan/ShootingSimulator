@@ -136,11 +136,11 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
 
         <div className="sweep-info">
           <p>
-            Typical error <span className="big">{angleError}°</span> and <span className="big">{velocityError} m/s</span>
+            Typical error <span className="big">{angleError}°</span> and <span className="big">{velocityError} m/s</span> at 8 m/s
           </p>
           <p className="hint">
             Both modes get the same random errors. Change their size under "Expected mechanism error" in Settings.
-            {isRapid && " The flywheel is there too, under \"Rate of fire\". The balls also come a little unevenly, and the battery is taken as a steady 12 V."}
+            {isRapid && " The flywheel is there too, under \"Rate of fire\". The balls also come a little unevenly, and the battery is taken as a steady 10.5 V."}
           </p>
           {!isRapid && rapidFire.ballsPerSecond > 1 && (
             <p className="hint">

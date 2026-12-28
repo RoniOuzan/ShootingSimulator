@@ -25,12 +25,15 @@ public record Flywheel(
         double recovery,
         double efficiency
 ) {
+    /** Volts. Not the 12 of a data sheet: while everything on the robot runs, the battery gives less. */
+    static final double BATTERY = 10.5;
+
     /** The share of the lost speed that is not back yet after {@link #recovery}. */
     static final double STILL_MISSING = 0.1;
 
     /** The surface speed at which the motors have nothing left to push with. */
     public double topSpeed() {
-        double motorSpeed = (Motor.VOLTAGE - this.motor.resistance * this.motor.freeCurrent) / this.motor.voltsPerSpeed;
+        double motorSpeed = (BATTERY - this.motor.resistance * this.motor.freeCurrent) / this.motor.voltsPerSpeed;
         return motorSpeed / this.gearRatio * this.wheelRadius;
     }
 
@@ -50,9 +53,9 @@ public record Flywheel(
     double current(double surfaceSpeed) {
         double made = surfaceSpeed / this.wheelRadius * this.gearRatio * this.motor.voltsPerSpeed;
         double resistance = this.motor.resistance;
-        double byVoltage = (Motor.VOLTAGE - made) / resistance;
+        double byVoltage = (BATTERY - made) / resistance;
         // The power taken from the battery is (current * resistance + made) * current
-        double bySupply = (Math.sqrt(made * made + 4 * resistance * Motor.VOLTAGE * this.supplyLimit) - made) / (2 * resistance);
+        double bySupply = (Math.sqrt(made * made + 4 * resistance * BATTERY * this.supplyLimit) - made) / (2 * resistance);
         return Math.min(byVoltage, Math.min(this.statorLimit, bySupply));
     }
 

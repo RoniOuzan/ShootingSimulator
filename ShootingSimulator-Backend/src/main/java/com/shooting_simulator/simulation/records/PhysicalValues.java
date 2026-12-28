@@ -7,6 +7,9 @@ import lombok.ToString;
 @AllArgsConstructor
 @ToString
 public class PhysicalValues {
+    /** The exit speed that the expected speed error is for, in m/s: that of a shot from about 4 m. */
+    public static final double ERROR_SPEED = 8;
+
     public double minAngle;
     public double maxAngle;
     public double minVel;
@@ -16,6 +19,7 @@ public class PhysicalValues {
     public double angleRobustness;
 
     public double angleError;
+    /** At {@link #ERROR_SPEED}: what makes a ball leave too fast or slow does so by a share of its speed. */
     public double velocityError;
 
     public double mass;
