@@ -24,7 +24,7 @@ class JsonTest {
               "target": { "center": { "x": 0, "y": 2 }, "minHitAngle": -90, "maxHitAngle": -10, "axis": "%s", "radius": 0.3 },
               "physicalValues": { "minAngle": 50, "maxAngle": 90, "minVel": 6, "maxVel": 12, "angleRobustness": 0.01,
                 "velocityRobustness": 0.002, "angleError": 0.35, "velocityError": 0.1, "mass": 0.22, "radius": 0.075,
-                "dragCoeff": 0.5, "spinRPSPerMS": 1, "shape": "BALL", "pitchPerSpeed": null },
+                "dragCoeff": 0.5, "spinRPSPerMS": 1, "shape": "BALL", "singleShots": true },
               "cost": { "preset": "BALANCED", "robustnessWeight": 1.0, "initialVelocityWeight": 0.05, "impactVelocityWeight": 0.1,
                 "timeOfFlightWeight": 0.5, "entryAngleWeight": 0.2, "targetImpactAngle": -50 },
               "sweepBounds": { "minDist": 2, "maxDist": 4, "distStep": 1, "minRadialVel": 0, "maxRadialVel": 1, "radialVelStep": 1 },

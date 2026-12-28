@@ -87,8 +87,6 @@ function optional<K extends string>(sent: Unchecked, key: K): Partial<Record<K, 
 const point = (sent: Unchecked) => ({ x: number(sent.x), y: number(sent.y) });
 
 function checkConfig(sent: Unchecked): SharedConfig {
-  const hardware = { ...DEFAULT_CONFIG.hardware };
-  delete hardware.pitchPerSpeed;
   return {
     origin: numbers(DEFAULT_CONFIG.origin, sent.origin),
     target: {
@@ -103,7 +101,7 @@ function checkConfig(sent: Unchecked): SharedConfig {
       ...(sent.aerodynamics.pieceName != null && { pieceName: text(sent.aerodynamics.pieceName) }),
       shape: oneOf(sent.aerodynamics.shape, ["BALL", "RING", "DISK", "FRISBEE", "FOOTBALL"]),
     },
-    hardware: { ...numbers(hardware, sent.hardware), ...optional(sent.hardware, "pitchPerSpeed") },
+    hardware: { ...numbers(DEFAULT_CONFIG.hardware, sent.hardware), singleShots: sent.hardware.singleShots === true },
     cost: {
       ...numbers(DEFAULT_CONFIG.cost, sent.cost),
       preset: oneOf(sent.cost.preset, ["ROBUST", "SLOW_SHOT", "FAST_ARRIVAL", "SWISH", "BALANCED", "CUSTOM"]),

@@ -6,7 +6,7 @@ import type {
   ResolutionMode,
   ProjectileShape,
 } from "../types";
-import { DEFAULT_PITCH_PER_SPEED, innerRadiusOf, liftCoeffOf, liftFromSpin } from "../types";
+import { innerRadiusOf, liftCoeffOf, liftFromSpin } from "../types";
 import ControlSlider from "./ControlSlider";
 import "./SharedConfigSidebar.css";
 import ObstacleManagingModel from "./ObstacleManagingModel";
@@ -449,17 +449,25 @@ export default function SharedConfigSidebar({
                 onChange={(v) => updateConfig("hardware", { velocityError: v })}
               />
             </div>
-            <div className="field-group-label">Optimal's arc</div>
-            <ControlSlider
-              label="Flatness"
-              value={hardware.pitchPerSpeed ?? DEFAULT_PITCH_PER_SPEED}
-              min={2}
-              max={20}
-              step={0.5}
-              unit="° per m/s"
-              hint="Pitch error to expect for every 1 m/s of speed error. More shoots flatter."
-              onChange={(v) => updateConfig("hardware", { pitchPerSpeed: v })}
-            />
+            <div className="field-group-label">Optimal plans for</div>
+            <div className="segmented" role="radiogroup" aria-label="Optimal plans for">
+              {[false, true].map((singleShots) => (
+                <button
+                  key={String(singleShots)}
+                  role="radio"
+                  aria-checked={hardware.singleShots === singleShots}
+                  className="segment"
+                  onClick={() => updateConfig("hardware", { singleShots })}
+                >
+                  {singleShots ? "Single shots" : "Rapid fire"}
+                </button>
+              ))}
+            </div>
+            <p className="slider-hint">
+              {hardware.singleShots
+                ? "The best chance to score with the error above, when the wheel is back at speed before every ball. Usually a higher arc."
+                : "A flatter and slower shot, so the wheel is back at speed sooner."}
+            </p>
             <div className="field-group-label">Centre's robustness probe step</div>
             <div className="card-row">
               <ControlSlider

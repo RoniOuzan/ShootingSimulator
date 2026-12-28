@@ -56,10 +56,11 @@ export default function App() {
     "sharedConfig",
     DEFAULT_CONFIG,
   );
-  // Every tab sends the inner radius the sidebar shows, also when it was never set.
+  // Every tab sends what the sidebar shows, also when it was never set.
   const sharedConfig = useMemo<SharedConfig>(() => ({
     ...savedConfig,
     aerodynamics: { ...savedConfig.aerodynamics, innerRadius: innerRadiusOf(savedConfig.aerodynamics) },
+    hardware: { ...savedConfig.hardware, singleShots: savedConfig.hardware.singleShots ?? false },
   }), [savedConfig]);
 
   // Data stores

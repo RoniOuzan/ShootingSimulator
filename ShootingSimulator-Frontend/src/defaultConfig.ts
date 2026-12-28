@@ -1,4 +1,4 @@
-import { DEFAULT_PITCH_PER_SPEED, type SharedConfig } from "./types";
+import type { SharedConfig } from "./types";
 
 export const DEFAULT_CONFIG: SharedConfig = {
   origin: {
@@ -28,7 +28,7 @@ export const DEFAULT_CONFIG: SharedConfig = {
     velocityRobustness: 0.002,
     angleError: 0.35,
     velocityError: 0.1,
-    pitchPerSpeed: DEFAULT_PITCH_PER_SPEED,
+    singleShots: false,
   },
   cost: {
     preset: "BALANCED",
