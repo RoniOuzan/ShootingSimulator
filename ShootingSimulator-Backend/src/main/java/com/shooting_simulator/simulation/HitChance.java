@@ -20,7 +20,7 @@ import java.util.function.ToDoubleFunction;
  * <p>
  * The real pitch and exit speed are taken as normally distributed around what was asked for, with the
  * "expected mechanism error" (angleError, velocityError) as one standard deviation each, independent of each
- * other. A shot scores if it enters anywhere within the target's radius at an allowed angle, clear of obstacles.
+ * other. The speed error is a share of the speed, so a faster shot is less exact. A shot scores if it enters anywhere within the target's radius at an allowed angle, clear of obstacles.
  * <p>
  * For every pitch there are only one or a few ranges of speed that score ({@link #scoringSpeeds}). Knowing them,
  * the speed error is integrated exactly, and only the pitch error needs a sum over nearby pitches. Those pitches
@@ -75,7 +75,7 @@ public class HitChance {
         this.isFlat = isFlat;
 
         this.pitchSigma = Math.max(pitchError, MIN_SIGMA);
-        this.speedSigma = Math.max(speedError, MIN_SIGMA);
+        this.speedSigma = Math.max(speedError, MIN_SIGMA); // at ERROR_SPEED
         this.pitchStep = this.pitchSigma / PITCHES_PER_SIGMA;
         this.burst = this.physicalValues.rapidFire == null ? null : BurstSpeeds.of(this.physicalValues.rapidFire, this.physicalValues.mass);
     }
@@ -114,7 +114,7 @@ public class HitChance {
         double setpoint = this.burst.setpoint(speed);
         double[] shares = this.burst.shares(setpoint);
         return Math.max(0, overPitchErrors(pitch, ranges -> {
-            double tooSlow = ranges.isEmpty() ? Double.MAX_VALUE : ranges.get(0).low() - PITCH_SPAN * this.speedSigma;
+            double tooSlow = ranges.isEmpty() ? Double.MAX_VALUE : ranges.get(0).low() - PITCH_SPAN * sigmaAt(ranges.get(0).low());
             double miss = 0;
             for (int i = 0; i < shares.length; i++) {
                 if (shares[i] == 0) continue;
@@ -335,13 +335,19 @@ public class HitChance {
 
         // Everything slower than the first range, faster than the last, and the gaps in between.
         // Adding up the misses (and not 1 minus the hits) keeps tiny chances exact.
-        double miss = chanceAbove((speed - ranges.get(0).low()) / this.speedSigma)
-                + chanceAbove((ranges.get(ranges.size() - 1).high() - speed) / this.speedSigma);
+        double sigma = sigmaAt(speed);
+        double miss = chanceAbove((speed - ranges.get(0).low()) / sigma)
+                + chanceAbove((ranges.get(ranges.size() - 1).high() - speed) / sigma);
         for (int i = 1; i < ranges.size(); i++) {
-            miss += chanceAbove((ranges.get(i - 1).high() - speed) / this.speedSigma)
-                    - chanceAbove((ranges.get(i).low() - speed) / this.speedSigma);
+            miss += chanceAbove((ranges.get(i - 1).high() - speed) / sigma)
+                    - chanceAbove((ranges.get(i).low() - speed) / sigma);
         }
         return Math.min(1, miss);
+    }
+
+    /** One standard deviation of the speed of a ball that should leave this fast. */
+    private double sigmaAt(double speed) {
+        return Math.max(MIN_SIGMA, this.speedSigma * speed / PhysicalValues.ERROR_SPEED);
     }
 
     /**

@@ -54,6 +54,7 @@ export interface HardwareLimits {
   angleRobustness: number;
   velocityRobustness: number;
   angleError: number;
+  /** For a shot of 8 m/s: it is a share of the speed. */
   velocityError: number;
 }
 

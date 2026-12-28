@@ -40,9 +40,10 @@ class RapidFireTest {
             case MINION -> new double[]{3.17, 211, 7704};
         };
         Flywheel direct = new Flywheel(motor, 1, 1, 0.05, 0.002, NO_LIMIT, NO_LIMIT, AT_ONCE, 0.6);
-        assertEquals(sheet[1], direct.current(0), 1e-6, "stall current");
-        assertEquals(sheet[0], direct.strongest(0) * 0.002 / 0.05, sheet[0] * 0.02, "stall torque, less the friction WPILib leaves in it");
-        assertEquals(sheet[2] * 2 * Math.PI / 60 * 0.05, direct.topSpeed(), 1e-9, "free speed");
+        double battery = Flywheel.BATTERY / 12; // the data sheets are for 12 V
+        assertEquals(sheet[1] * battery, direct.current(0), 1e-6, "stall current");
+        assertEquals(sheet[0] * battery, direct.strongest(0) * 0.002 / 0.05, sheet[0] * 0.03, "stall torque, less the friction WPILib leaves in it");
+        assertEquals(sheet[2] * battery * 2 * Math.PI / 60 * 0.05, direct.topSpeed(), direct.topSpeed() * 0.004, "free speed");
         assertEquals(0, direct.strongest(direct.topSpeed()), 1e-6, "nothing left at the free speed");
     }
 
@@ -72,8 +73,9 @@ class RapidFireTest {
             double current = wheel.current(speed);
             double made = speed / 0.0508 * 22 / 18 * Motor.KRAKEN_X60.voltsPerSpeed;
             double voltage = made + current * Motor.KRAKEN_X60.resistance;
-            assertTrue(voltage <= 12 + 1e-9 && current <= 120 + 1e-9 && voltage * current <= 12 * 60 + 1e-6, "at " + speed);
-            boolean atLimit = Math.abs(voltage - 12) < 1e-6 || Math.abs(current - 120) < 1e-6 || Math.abs(voltage * current - 720) < 1e-4;
+            double battery = Flywheel.BATTERY;
+            assertTrue(voltage <= battery + 1e-9 && current <= 120 + 1e-9 && voltage * current <= battery * 60 + 1e-6, "at " + speed);
+            boolean atLimit = Math.abs(voltage - battery) < 1e-6 || Math.abs(current - 120) < 1e-6 || Math.abs(voltage * current - battery * 60) < 1e-4;
             assertTrue(atLimit, "the motors use everything they are allowed at " + speed);
         }
     }

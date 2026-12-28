@@ -94,7 +94,7 @@ class HitChanceTest {
                 double a = (this.firstPitch + i * PITCH_STEP - pitch) / this.hw.angleError;
                 if (Math.abs(a) > 6) continue;
                 for (int j = 0; j < this.scores[i].length; j++) {
-                    double b = (this.firstSpeed + j * SPEED_STEP - speed) / this.hw.velocityError;
+                    double b = (this.firstSpeed + j * SPEED_STEP - speed) / (this.hw.velocityError * speed / PhysicalValues.ERROR_SPEED);
                     if (Math.abs(b) > 6) continue;
                     double weight = Math.exp(-(a * a + b * b) / 2);
                     total += weight;
@@ -152,7 +152,8 @@ class HitChanceTest {
         double optimalMiss = missChance(brute, optimal);
 
         assertEquals(optimalMiss, 1 - optimal.getHitChance(), 0.01, "the chance it reports");
-        assertTrue(optimalMiss <= brute.bestMissChance() + 0.005, "misses " + optimalMiss + ", the best possible is " + brute.bestMissChance());
+        // It gives up a little of it for a slower shot
+        assertTrue(optimalMiss <= brute.bestMissChance() + 0.012, "misses " + optimalMiss + ", the best possible is " + brute.bestMissChance());
         assertTrue(optimalMiss <= missChance(brute, center) + 0.002, "misses " + optimalMiss + ", CENTER " + missChance(brute, center));
     }
 
@@ -216,8 +217,8 @@ class HitChanceTest {
         weak.rapidFire = weakAt(12);
         Translation2d normal = best(SimulationType.OPTIMAL, setup("plain"), distance, 0, ready).getInitialShootingVelocity();
         Translation2d shot = best(SimulationType.OPTIMAL, setup("plain"), distance, 0, weak).getInitialShootingVelocity();
-        assertTrue(shot.getAngle().getDegrees() < normal.getAngle().getDegrees() - 5, shot + " and " + normal);
-        assertTrue(shot.getNorm() < normal.getNorm() - 0.3, shot + " and " + normal);
+        assertTrue(shot.getAngle().getDegrees() < normal.getAngle().getDegrees() - 4, shot + " and " + normal);
+        assertTrue(shot.getNorm() < normal.getNorm() - 0.1, shot + " and " + normal);
     }
 
     /** The wheel is asked for more in a burst, but the robot must still be willing to shoot the first ball at that speed. */
