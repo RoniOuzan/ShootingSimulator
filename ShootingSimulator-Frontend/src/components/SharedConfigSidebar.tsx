@@ -13,7 +13,7 @@ import ObstacleManagingModel from "./ObstacleManagingModel";
 import Section from "./Section";
 import { gamePieceOf } from "../gamePieces";
 import GamePieces from "./GamePieces";
-import { BurstSliders, FlywheelFields } from "./RateOfFire";
+import { FlywheelFields, RateSlider } from "./RateOfFire";
 import SettingsLinkButtons from "../share/SettingsLinkButtons";
 import { Close, Edit, PanelLeft, Reset } from "./Icons";
 import { PHONE, useMediaQuery } from "../hooks/useMediaQuery";
@@ -479,7 +479,7 @@ export default function SharedConfigSidebar({
           </Section>
 
           <Section id="rate" title="Rate of fire" summary={`${rapidFire.ballsPerSecond} balls a second`}>
-            <BurstSliders rapidFire={rapidFire} onChange={(changed) => updateConfig("rapidFire", changed)} />
+            <RateSlider rapidFire={rapidFire} onChange={(changed) => updateConfig("rapidFire", changed)} />
             <div className="field-group-label">Flywheel</div>
             <FlywheelFields
               rapidFire={rapidFire}

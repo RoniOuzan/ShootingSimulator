@@ -1,5 +1,5 @@
 import { DEFAULT_CONFIG } from "../defaultConfig";
-import { MOTORS, type RapidFire } from "../rapidFire";
+import { MOTORS, completeRapidFire, type RapidFire } from "../rapidFire";
 import { SOLVES_HERE } from "../solver/solver";
 import type { ExportMechanism } from "../surface/mechanismExport";
 import type { ObstacleConfig, SharedConfig, SimulationType } from "../types";
@@ -118,12 +118,12 @@ function checkConfig(sent: Unchecked): SharedConfig {
   };
 }
 
-/** Older links have none. */
+/** Older links have none, or not all of it. */
 function checkRapidFire(sent: Unchecked): RapidFire {
   const known = DEFAULT_CONFIG.rapidFire;
-  if (sent == null) return known;
-  const motor = oneOf(sent.flywheel.motor, MOTORS.map((m) => m.value));
-  return { ...numbers(known, sent), flywheel: { ...numbers(known.flywheel, sent.flywheel), motor } };
+  const { ballsPerSecond, flywheel } = completeRapidFire(sent ?? undefined);
+  const motor = oneOf(flywheel.motor, MOTORS.map((m) => m.value));
+  return { ballsPerSecond: number(ballsPerSecond), flywheel: { ...numbers(known.flywheel, flywheel), motor } };
 }
 
 function checkMechanism(sent: Unchecked): ExportMechanism | null {

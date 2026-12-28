@@ -45,7 +45,7 @@ public class ShotTestPacket implements DataPacket {
     /** The same seed gives the same errors again. */
     public long seed;
 
-    /** As fast as the shooter fires ({@link PhysicalValues#rapidFire}), and not one by one. */
+    /** One burst as fast as the shooter fires ({@link PhysicalValues#rapidFire}), and not one by one. */
     public boolean isRapid;
 
     /** Sent back as it came, so the frontend knows which settings the shots were fired with. */
@@ -56,7 +56,7 @@ public class ShotTestPacket implements DataPacket {
         ShooterState state = this.origin.getState(this.initialX);
         TrajectorySolver solver = new TrajectorySolver(
                 state, this.target, this.physicalValues, this.obstacles, OptimalResolution.valueOf(this.resolutionMode));
-        int count = this.isRapid ? Math.min(MAX_BALLS, this.physicalValues.rapidFire.balls()) : Math.min(MAX_SHOTS, this.shotCount);
+        int count = Math.min(this.isRapid ? MAX_BALLS : MAX_SHOTS, this.shotCount);
         List<ShotTest.ShotError> errors = ShotTest.randomErrors(Math.max(1, count), this.seed);
 
         List<ModeResult> modes = new ArrayList<>();
@@ -118,7 +118,7 @@ public class ShotTestPacket implements DataPacket {
      * How the flywheel keeps up. All speeds are exit speeds.
      *
      * @param setpoint     slower than the shot asks for when the motors can't get there
-     * @param recoveryTime seconds from one ball until the wheel is back at full speed
+     * @param recoveryTime seconds from one ball until 90% of the speed it took is back
      * @param hitChance    of the balls of many such bursts
      * @param scoring      the speeds that score at this pitch
      * @param byRate       the hit chance at 1, 2, 3, ... balls per second

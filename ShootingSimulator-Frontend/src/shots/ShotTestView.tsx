@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import DistanceSlider from "../components/DistanceSlider";
 import { Play, Reset } from "../components/Icons";
-import { BurstSliders } from "../components/RateOfFire";
+import ControlSlider from "../components/ControlSlider";
+import { RateSlider } from "../components/RateOfFire";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useScrollToResult } from "../hooks/useScrollToResult";
 import { bestRate, type RapidFire } from "../rapidFire";
@@ -37,6 +38,7 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
   const [initialX, setInitialX] = usePersistedState("traj_initialX", -4.0);
   const [shotCount, setShotCount] = usePersistedState("shots_count", 1000);
   const [isRapid, setIsRapid] = usePersistedState("shots_isRapid", false);
+  const [balls, setBalls] = usePersistedState("shots_balls", 25);
   const { rapidFire } = sharedConfig;
 
   // Coming back to the tab shows the result right away; only shots fired while you watch are animated
@@ -56,7 +58,7 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
           ...sharedConfig,
           initialX,
           physicalValues: physicalValuesOf(sharedConfig),
-          shotCount,
+          shotCount: isRapid ? balls : shotCount,
           isRapid,
           seed: Math.floor(Math.random() * 1e9),
           settings,
@@ -82,7 +84,7 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
           </div>
           <button className="calculate-btn" onClick={fire} disabled={!isConnected || isCalculating} title={isConnected ? undefined : "Waiting for the solver"}>
             <span className="icon"><Play size={14} /></span>
-            {isCalculating ? "Firing…" : isRapid ? `Fire ${rapidFire.balls} balls` : `Fire ${shotCount.toLocaleString("en-US")} shots`}
+            {isCalculating ? "Firing…" : isRapid ? `Fire ${balls} balls` : `Fire ${shotCount.toLocaleString("en-US")} shots`}
           </button>
         </div>
 
@@ -127,7 +129,8 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
         {isRapid && (
           <div className="tab-config-card">
             <h3>Burst</h3>
-            <BurstSliders rapidFire={rapidFire} onChange={(changed) => updateConfig("rapidFire", changed)} />
+            <RateSlider rapidFire={rapidFire} onChange={(changed) => updateConfig("rapidFire", changed)} />
+            <ControlSlider label="Balls in the burst" value={balls} min={5} max={100} step={5} precision={0} unit="" onChange={(count) => setBalls(Math.round(count))} />
           </div>
         )}
 
@@ -141,7 +144,7 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
           </p>
           {!isRapid && rapidFire.ballsPerSecond > 1 && (
             <p className="hint">
-              Optimal's arc is for {rapidFire.ballsPerSecond} balls a second. Change that under "Rate of fire" in Settings.
+              Optimal's shot is for {rapidFire.ballsPerSecond} balls a second. Change that under "Rate of fire" in Settings.
             </p>
           )}
         </div>
@@ -264,10 +267,10 @@ function WheelVerdict({ modes, rapidFire }: { modes: ModeShots[]; rapidFire: Rap
   const most = bestRate(wheel);
   const limit = `The most this wheel can score is ${most.scored.toFixed(1)}, at ${most.rate} balls a second.`;
   return lost < 0.01 ? (
-    <>The wheel keeps up with {ballsPerSecond} balls a second: it is back at speed {milliseconds(wheel.recoveryTime)} after each. {score}. {limit}</>
+    <>This wheel can handle {ballsPerSecond} balls a second: 90% of the lost speed is back {milliseconds(wheel.recoveryTime)} after each. {score}. {limit}</>
   ) : (
     <>
-      <b>The wheel falls behind at {ballsPerSecond} balls a second.</b> It needs {milliseconds(wheel.recoveryTime)} after each, and the next comes
+      <b>The wheel falls behind at {ballsPerSecond} balls a second.</b> It needs {milliseconds(wheel.recoveryTime)} to get 90% of the lost speed back, and the next ball comes
       after {milliseconds(1 / ballsPerSecond)}. {score}. {limit}
     </>
   );

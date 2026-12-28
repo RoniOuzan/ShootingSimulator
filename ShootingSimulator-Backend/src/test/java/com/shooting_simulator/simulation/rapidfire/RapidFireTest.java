@@ -17,13 +17,15 @@ class RapidFireTest {
 
     private static final double BALL = 0.22;
     private static final double NO_LIMIT = 10_000;
+    /** A controller that asks for everything the motors have until the wheel is back. */
+    private static final double AT_ONCE = 1e-9;
 
-    private static Flywheel wheel(Motor motor, double inertia, double supply, double stator) {
-        return new Flywheel(motor, 2, 22.0 / 18, 0.0508, inertia, supply, stator, 1, 0.65);
+    private static Flywheel wheel(Motor motor, double inertia, double supply, double stator, double recovery) {
+        return new Flywheel(motor, 2, 22.0 / 18, 0.0508, inertia, supply, stator, recovery, 0.65);
     }
 
     private static Flywheel lastYears() {
-        return wheel(Motor.KRAKEN_X60, 0.004, 60, 120);
+        return wheel(Motor.KRAKEN_X60, 0.0056, 60, 120, 0.08);
     }
 
     @ParameterizedTest
@@ -37,11 +39,30 @@ class RapidFireTest {
             case NEO -> new double[]{2.6, 105, 5676};
             case MINION -> new double[]{3.17, 211, 7704};
         };
-        Flywheel direct = new Flywheel(motor, 1, 1, 0.05, 0.002, NO_LIMIT, NO_LIMIT, 1, 0.6);
+        Flywheel direct = new Flywheel(motor, 1, 1, 0.05, 0.002, NO_LIMIT, NO_LIMIT, AT_ONCE, 0.6);
         assertEquals(sheet[1], direct.current(0), 1e-6, "stall current");
-        assertEquals(sheet[0], direct.acceleration(0) * 0.002 / 0.05, sheet[0] * 0.02, "stall torque, less the friction WPILib leaves in it");
+        assertEquals(sheet[0], direct.strongest(0) * 0.002 / 0.05, sheet[0] * 0.02, "stall torque, less the friction WPILib leaves in it");
         assertEquals(sheet[2] * 2 * Math.PI / 60 * 0.05, direct.topSpeed(), 1e-9, "free speed");
-        assertEquals(0, direct.acceleration(direct.topSpeed()), 1e-6, "nothing left at the free speed");
+        assertEquals(0, direct.strongest(direct.topSpeed()), 1e-6, "nothing left at the free speed");
+    }
+
+    /** A spinning motor makes a voltage of its own, and only what is left of the battery's can push. */
+    @ParameterizedTest
+    @EnumSource(Motor.class)
+    void motorsGetWeakerTheFasterTheySpin(Motor motor) {
+        Flywheel free = new Flywheel(motor, 2, 1.2, 0.05, 0.004, NO_LIMIT, NO_LIMIT, 0.08, 0.6);
+        Flywheel limited = new Flywheel(motor, 2, 1.2, 0.05, 0.004, 40, 80, 0.08, 0.6);
+        double top = free.topSpeed(), previous = Double.MAX_VALUE, previousLimited = Double.MAX_VALUE;
+        for (double share = 0; share <= 1; share += 0.05) {
+            // Without current limits a motor's torque is a straight line from its stall torque down to nothing
+            assertEquals(free.strongest(0) * (1 - share), free.strongest(share * top), free.strongest(0) * 1e-6, "at " + share + " of the top speed");
+            assertTrue(free.strongest(share * top) < previous);
+            // The current limits cut that line, but never let it rise
+            assertTrue(limited.strongest(share * top) <= Math.min(previousLimited, free.strongest(share * top)) + 1e-9);
+            previous = free.strongest(share * top);
+            previousLimited = limited.strongest(share * top);
+        }
+        assertTrue(limited.strongest(0.6 * top) < limited.strongest(0.2 * top) - 1, "the battery's limit gives less torque at speed");
     }
 
     @Test
@@ -60,7 +81,7 @@ class RapidFireTest {
     @Test
     void oneBallTakesItsMomentumFromTheWheel() {
         // 8 m/s of exit speed from 12.31 m/s of wheel; the wheel weighs 0.004 / 0.0508^2 = 1.55 kg at its surface
-        double drop = lastYears().drop(8 / 0.65, BALL);
+        double drop = wheel(Motor.KRAKEN_X60, 0.004, 60, 120, 0.08).drop(8 / 0.65, BALL);
         assertEquals(0.22 * 8 / 1.55, drop, 0.001);
         assertEquals(0.0508 * drop * 0.004 / (0.0508 * 0.0508), BALL * 8 * 0.0508, 1e-9, "angular momentum lost and gained");
     }
@@ -68,19 +89,108 @@ class RapidFireTest {
     @Test
     void recoversAsFastAsAConstantTorqueLetsIt() {
         // 20 A of stator current is less than the voltage and the battery allow here, so the torque stays the same
-        Flywheel wheel = wheel(Motor.KRAKEN_X60, 0.004, NO_LIMIT, 20);
+        Flywheel wheel = wheel(Motor.KRAKEN_X60, 0.004, NO_LIMIT, 20, AT_ONCE);
         double torque = 2 * (20 - 2) * 7.09 / 366 * 22 / 18; // at the wheel
         double seconds = 0.004 * (wheel.drop(8 / 0.65, BALL) / 0.0508) / torque;
-        assertEquals(seconds, new RapidFire(wheel, BALL, 8).recoveryTime(), seconds * 1e-3);
-
-        Flywheel eased = new Flywheel(Motor.KRAKEN_X60, 2, 22.0 / 18, 0.0508, 0.004, NO_LIMIT, 20, 0.5, 0.65);
-        assertEquals(2 * seconds, new RapidFire(eased, BALL, 8).recoveryTime(), seconds * 1e-3, "with half the push");
+        assertEquals(0.9 * seconds, new RapidFire(wheel, BALL, 8).recoveryTime(), seconds * 1e-3, "90% of the speed");
     }
 
-    @ParameterizedTest(name = "{0}, inertia {1}, {2} balls/s, {3} m/s")
-    @CsvSource({"KRAKEN_X60, 0.004, 12, 8", "KRAKEN_X60, 0.002, 30, 10", "NEO, 0.006, 25, 9", "NEO, 0.003, 30, 12", "KRAKEN_X44, 0.004, 20, 11"})
-    void aBurstIsWhatTinyStepsGive(Motor motor, double inertia, double rate, double exitSpeed) {
-        Flywheel wheel = wheel(motor, inertia, 40, 60);
+    @Test
+    void theRecoveryTimeIsWhatTheControllerTakesUnlessTheMotorsAreTooWeak() {
+        for (double recovery : new double[]{0.06, 0.1, 0.2}) {
+            assertEquals(recovery, new RapidFire(wheel(Motor.KRAKEN_X60, 0.0056, 60, 120, recovery), BALL, 9).recoveryTime(), recovery * 0.03);
+        }
+        double weak = new RapidFire(wheel(Motor.NEO, 0.0056, 40, 6, 0.06), BALL, 9).recoveryTime();
+        assertTrue(weak > 0.12, "weak motors take longer than they are asked to: " + weak);
+    }
+
+    /**
+     * Last year's controller in detail: VelocityVoltage with its real gains 500 times a second, the motors' own voltage and
+     * current limits, and a ball that stays on the wheel for a while. Told only how long the wheel takes to get 90% of its
+     * speed back after one ball, the flywheel here must lose as much speed in a burst.
+     */
+    @ParameterizedTest(name = "kP {0}, ball {1} s on the wheel")
+    @CsvSource({"0.6, 0.02", "0.6, 0.03", "0.2, 0.02", "0.1, 0.02", "1.5, 0.01"})
+    void losesAsMuchSpeedAsTheRealController(double kP, double contact) {
+        double surface = 13;
+        DetailedWheel single = new DetailedWheel(kP, contact, surface);
+        double full = single.speed;
+        single.ball();
+        double lowest = full, recovery = 0;
+        for (double time = 0; recovery == 0; time += DetailedWheel.STEP) {
+            single.run(DetailedWheel.STEP);
+            lowest = Math.min(lowest, single.speed);
+            if (time > contact && full - single.speed < 0.1 * (full - lowest)) recovery = time;
+        }
+
+        RapidFire rapidFire = new RapidFire(wheel(Motor.KRAKEN_X60, 0.0056, 60, 120, recovery), BALL, surface * 0.65);
+        for (double rate : new double[]{8, 12, 16, 20, 25}) {
+            Random random = new Random(5);
+            double lost = 0;
+            int bursts = 25, balls = 25;
+            for (int burst = 0; burst < bursts; burst++) {
+                double[] times = RapidFire.fireTimes(balls, rate, random);
+                DetailedWheel wheel = new DetailedWheel(kP, contact, surface);
+                for (int i = 0; i < balls; i++) {
+                    if (i > 0) wheel.run(times[i] - times[i - 1]);
+                    lost += (1 - wheel.speed / full) / (bursts * balls);
+                    wheel.ball();
+                }
+            }
+            double expected = rapidFire.missChance(balls, rate, speed -> 1 - speed / (surface * 0.65));
+            assertEquals(lost, expected, 0.0065, rate + " balls/s: share of its speed the wheel has lost when a ball comes");
+        }
+    }
+
+    /** One step of 0.1 ms after the other. Speeds are of the wheel's surface. */
+    private static class DetailedWheel {
+        static final double STEP = 1e-4;
+        private static final double RADIUS = 0.0508, GEARS = 22.0 / 18, INERTIA = 0.0056, KV = 0.126;
+        private static final Motor MOTOR = Motor.KRAKEN_X60;
+
+        final double kP, contact, setpoint;
+        double speed;
+        private double command, untilCommand = 0, contactLeft = 0, taken;
+
+        DetailedWheel(double kP, double contact, double setpoint) {
+            this.kP = kP;
+            this.contact = contact;
+            this.setpoint = setpoint;
+            this.speed = setpoint;
+            run(0.3); // to where this controller really holds it
+        }
+
+        void ball() {
+            this.taken = BALL * this.speed * 0.65 * RADIUS * RADIUS / INERTIA;
+            this.contactLeft = this.contact;
+        }
+
+        void run(double seconds) {
+            for (int i = 0; i < Math.round(seconds / STEP); i++) {
+                double rotor = this.speed / RADIUS * GEARS; // rad/s
+                if ((this.untilCommand -= STEP) <= 0) {
+                    this.untilCommand += 0.002;
+                    double rps = rotor / (2 * Math.PI), asked = this.setpoint / RADIUS * GEARS / (2 * Math.PI);
+                    this.command = Math.max(-12, Math.min(12, KV * asked + this.kP * (asked - rps) + MOTOR.freeCurrent * MOTOR.resistance));
+                }
+                double made = rotor * MOTOR.voltsPerSpeed;
+                double current = Math.max(-120, Math.min(120, (this.command - made) / MOTOR.resistance));
+                double fromBattery = (Math.sqrt(made * made + 4 * MOTOR.resistance * 12 * 60) - made) / (2 * MOTOR.resistance);
+                double torque = 2 * MOTOR.torquePerAmp * (Math.min(current, fromBattery) - MOTOR.freeCurrent) * GEARS;
+                this.speed += torque / INERTIA * RADIUS * STEP;
+                if (this.contactLeft > 0) { // pushed hardest halfway through
+                    this.speed -= this.taken * Math.PI / 2 * Math.sin(Math.PI * this.contactLeft / this.contact) / this.contact * STEP;
+                    this.contactLeft -= STEP;
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}, inertia {1}, {2} balls/s, {3} m/s, recovery {4} s")
+    @CsvSource({"KRAKEN_X60, 0.004, 12, 8, 1e-9", "KRAKEN_X60, 0.002, 30, 10, 0.08", "NEO, 0.006, 25, 9, 1e-9", "NEO, 0.003, 30, 12, 0.05",
+            "KRAKEN_X44, 0.004, 20, 11, 0.15", "KRAKEN_X60, 0.0056, 14, 9, 0.08"})
+    void aBurstIsWhatTinyStepsGive(Motor motor, double inertia, double rate, double exitSpeed, double recovery) {
+        Flywheel wheel = wheel(motor, inertia, 40, 60, recovery);
         RapidFire rapidFire = new RapidFire(wheel, BALL, exitSpeed);
         double[] times = RapidFire.fireTimes(30, rate, new Random(3));
         List<WheelShot> burst = rapidFire.burst(times);
@@ -92,14 +202,14 @@ class RapidFireTest {
             surface -= wheel.drop(surface, BALL);
             assertEquals(surface * wheel.efficiency(), burst.get(i).after(), 0.003, "after ball " + i);
             if (i + 1 == times.length) break;
-            for (double t = times[i]; t < times[i + 1]; t += step) surface = Math.min(full, surface + wheel.acceleration(surface) * step);
+            for (double t = times[i]; t < times[i + 1]; t += step) surface = Math.min(full, surface + wheel.acceleration(surface, full) * step);
         }
     }
 
     @Test
     void everyBallGetsFullSpeedWhenTheWheelHasTime() {
-        RapidFire rapidFire = new RapidFire(lastYears(), BALL, 8);
-        double slowEnough = 0.3 / rapidFire.recoveryTime(); // the shortest gap there is, still long enough
+        RapidFire rapidFire = new RapidFire(wheel(Motor.KRAKEN_X60, 0.004, 60, 120, AT_ONCE), BALL, 8);
+        double slowEnough = 0.3 / (rapidFire.recoveryTime() / 0.89); // the shortest gap there is, still long enough
         for (WheelShot shot : rapidFire.burst(RapidFire.fireTimes(50, slowEnough, new Random(1)))) {
             assertEquals(8, shot.before(), 1e-9);
             assertTrue(shot.after() < 8);
@@ -109,7 +219,7 @@ class RapidFireTest {
 
     @Test
     void fasterFireNeverLeavesTheWheelMoreSpeed() {
-        RapidFire rapidFire = new RapidFire(wheel(Motor.NEO, 0.004, 40, 60), BALL, 9);
+        RapidFire rapidFire = new RapidFire(wheel(Motor.NEO, 0.004, 40, 60, 0.05), BALL, 9);
         double previous = 0;
         for (int rate = 1; rate <= 30; rate++) {
             double lost = rapidFire.missChance(25, rate, speed -> 1 - speed / 9);
@@ -148,8 +258,8 @@ class RapidFireTest {
     @Test
     void theKeptSharesAreAsGoodAsCalculatedOnes() {
         for (double rate : new double[]{12, 20}) {
-            BurstSpeeds kept = BurstSpeeds.of(new Burst(rate, 25, lastYears()), BALL);
-            assertSame(kept, BurstSpeeds.of(new Burst(rate, 25, lastYears()), BALL), "the same burst is not calculated again");
+            BurstSpeeds kept = BurstSpeeds.of(new Burst(rate, lastYears()), BALL);
+            assertSame(kept, BurstSpeeds.of(new Burst(rate, lastYears()), BALL), "the same burst is not calculated again");
             for (double speed = 7.03; speed < 11; speed += 0.17) {
                 double[] expected = new RapidFire(lastYears(), BALL, speed).speedShares(25, rate), actual = kept.shares(speed);
                 double upToHere = 0, expectedUpToHere = 0;
@@ -164,11 +274,11 @@ class RapidFireTest {
 
     @Test
     void asksForNoMoreThanTheMotorsCanReach() {
-        Flywheel slow = new Flywheel(Motor.NEO, 1, 3, 0.05, 0.003, 40, 60, 1, 0.6);
+        Flywheel slow = new Flywheel(Motor.NEO, 1, 3, 0.05, 0.003, 40, 60, 0.05, 0.6);
         double top = slow.topSpeed() * 0.6;
         assertTrue(top < 8, "this gearing must be too slow: " + top);
         assertEquals(0.98 * top, new RapidFire(slow, BALL, 8).setpoint(), 1e-9);
         assertTrue(Double.isFinite(new RapidFire(slow, BALL, 8).recoveryTime()));
-        assertEquals(0.98 * top, BurstSpeeds.of(new Burst(5, 25, slow), BALL).setpoint(8), 1e-9);
+        assertEquals(0.98 * top, BurstSpeeds.of(new Burst(5, slow), BALL).setpoint(8), 1e-9);
     }
 }

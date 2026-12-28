@@ -228,7 +228,8 @@
 @media (max-width: 700px) {
   /* In the order it is done: read how, fill in the shots, choose what to fit, calibrate */
   .app-container .calibration-view .config-section,
-  .app-container .calibration-view .calib-shots {
+  .app-container .calibration-view .calib-shots,
+  .app-container .calibration-view .calib-recovery {
     order: 1;
     margin: 0;
   }

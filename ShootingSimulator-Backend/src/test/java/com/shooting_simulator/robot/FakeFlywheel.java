@@ -2,6 +2,7 @@ package com.shooting_simulator.robot;
 
 import com.shooting_simulator.util.math.geometry.Translation2d;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -45,9 +46,10 @@ public class FakeFlywheel {
     private double contactLeft = 0;
     private double speedBeforeBall;
     private double sensorLeft = 0;
+    private double time = 0;
 
-    public FakeFlywheel(ShotLogger logger, long seed) {
-        this.logger = logger;
+    public FakeFlywheel(File folder, long seed) {
+        this.logger = new ShotLogger(folder, ShotLogger.DEFAULT_MIN_DROP, () -> this.time);
         this.random = new Random(seed);
         this.untilLoop = this.random.nextDouble() * LOOP; // shots don't line up with the robot loops
     }
@@ -72,9 +74,22 @@ public class FakeFlywheel {
         this.sensorLeft = 0.03;
     }
 
+    /** Fires one ball and really watches the wheel: the seconds until it has 90% of the lost speed back. */
+    public double fireAndTimeRecovery() {
+        double start = this.time, before = this.wheel, lowest = this.wheel;
+        fire();
+        for (double left = 0; left < 1; left += STEP) {
+            lowest = Math.min(lowest, this.wheel);
+            if (before - this.wheel <= 0.1 * (before - lowest)) return this.time - start;
+            run(STEP);
+        }
+        return Double.NaN;
+    }
+
     public void run(double seconds) {
         for (int i = 0; i < Math.round(seconds / STEP); i++) {
             double acceleration = Math.max(-this.maxAcceleration, Math.min(this.maxAcceleration, (this.setpoint - this.wheel) * this.gain));
+            this.time += STEP;
             this.wheel += acceleration * STEP;
             if (this.contactLeft > 0) {
                 this.wheel -= this.speedBeforeBall * this.drop * STEP / CONTACT;

@@ -34,7 +34,7 @@ public final class RapidFire {
      * @param time     when the ball was fired, in seconds after the first
      * @param before   the exit speed the wheel had for it
      * @param after    and what it has left for the next
-     * @param recovery seconds from there back to the setpoint
+     * @param recovery seconds from the ball until 90% of the speed that is missing then is back
      */
     public record WheelShot(double time, double before, double after, double recovery) {}
 
@@ -45,7 +45,7 @@ public final class RapidFire {
 
         double step = this.setpoint / wheel.efficiency() / STEPS;
         for (int i = STEPS - 1; i >= 0; i--) {
-            this.secondsToSetpoint[i] = this.secondsToSetpoint[i + 1] + step / Math.max(LEAST_ACCELERATION, wheel.acceleration((i + 0.5) * step));
+            this.secondsToSetpoint[i] = this.secondsToSetpoint[i + 1] + step / Math.max(LEAST_ACCELERATION, wheel.acceleration((i + 0.5) * step, STEPS * step));
         }
     }
 
@@ -59,9 +59,17 @@ public final class RapidFire {
         return this.setpoint;
     }
 
-    /** Seconds from one ball, fired at full speed, until the wheel is back. */
+    /**
+     * Seconds from one ball, fired at full speed, until 90% of the speed it took is back: what the flywheel says, or longer
+     * when the motors can't push that hard.
+     */
     public double recoveryTime() {
-        return secondsFrom(after(this.setpoint));
+        return recoveryFrom(this.setpoint);
+    }
+
+    private double recoveryFrom(double before) {
+        double after = after(before);
+        return secondsFrom(after) - secondsFrom(this.setpoint - Flywheel.STILL_MISSING * (this.setpoint - after));
     }
 
     private double after(double exitSpeed) {
@@ -104,7 +112,7 @@ public final class RapidFire {
         for (int i = 0; i < fireTimes.length; i++) {
             if (i > 0) before = recovered(shots.get(i - 1).after(), fireTimes[i] - fireTimes[i - 1]);
             double after = after(before);
-            shots.add(new WheelShot(fireTimes[i], before, after, secondsFrom(after)));
+            shots.add(new WheelShot(fireTimes[i], before, after, recoveryFrom(before)));
         }
         return shots;
     }

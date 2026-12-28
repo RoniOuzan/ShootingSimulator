@@ -35,6 +35,7 @@ public class HitChance {
     private static final double BEST_SPEED_PRECISION = 1e-5; // finer, as in a burst this speed isn't quite the best, so its rounding shows
     private static final int INTERVAL_CHECKS = 12;       // shots checked inside a range that may be partly blocked
     private static final double MIN_SIGMA = 1e-3;
+    private static final double MOST_RAISED = 0.5;       // of the room above the best speed, to make up for a slowed wheel
 
     /**
      * A chance to miss that is as good as none: one in a million. Room for error beyond it is worth nothing, and shots that
@@ -54,6 +55,9 @@ public class HitChance {
     private final BurstSpeeds burst;
 
     private final Map<Long, List<SpeedRange>> gridPitches = new HashMap<>();
+    // Most questions about one pitch come right after each other
+    private double lastPitch = Double.NaN;
+    private List<SpeedRange> lastSpeeds;
 
     /** Exit speeds from low to high that all score at one pitch. */
     public record SpeedRange(double low, double high) {}
@@ -185,8 +189,10 @@ public class HitChance {
     public double bestSpeed(double pitch) {
         double best = Double.NaN;
         double bestMiss = Double.MAX_VALUE;
-        for (SpeedRange range : reachableScoringSpeeds(pitch)) {
-            double speed = bestSpeedIn(pitch, range);
+        for (SpeedRange range : scoringSpeeds(pitch)) {
+            SpeedRange reachable = reachable(range);
+            if (reachable == null) continue;
+            double speed = bestSpeedIn(pitch, reachable, (range.low() + range.high()) / 2);
             double miss = missChance(pitch, speed);
             if (miss < bestMiss) {
                 bestMiss = miss;
@@ -196,9 +202,27 @@ public class HitChance {
         return best;
     }
 
-    private double bestSpeedIn(double pitch, SpeedRange range) {
+    /**
+     * The speed to ask the wheel for when firing at the rate of fire. The balls after the first find a wheel that is not
+     * quite back, so it is asked for a little more than {@link #bestSpeed}: enough for the average ball to get that, but at
+     * most half of the room there is beyond the expected error. The first ball does get all of it, and the robot only
+     * shoots while there is room left.
+     */
+    public double bestSpeedInBurst(double pitch) {
+        double speed = bestSpeed(pitch);
+        if (this.burst == null || Double.isNaN(speed)) return speed;
+
+        SpeedRange range = nearestRange(scoringSpeeds(pitch), speed);
+        double most = (range.high() - speed - this.physicalValues.velocityError) * MOST_RAISED;
+        if (most <= 0) return speed;
+        double missing = this.burst.setpoint(speed) / this.burst.average(this.burst.setpoint(speed)) - this.burst.setpoint(speed);
+        // Levels off instead of stopping at once, or the polynomials could not follow it
+        return Math.min(this.physicalValues.maxVel, speed + most * Math.tanh(missing / most));
+    }
+
+    /** @param middle of all the speeds that score, also those the flywheel can't reach */
+    private double bestSpeedIn(double pitch, SpeedRange range, double middle) {
         double a = range.low(), b = range.high();
-        double middle = (a + b) / 2;
         // Where every speed is as good as certain, the middle one has the most room
         DoubleUnaryOperator cost = speed -> missChance(pitch, speed) + CERTAIN * Math.pow((speed - middle) / this.speedSigma, 2);
 
@@ -227,11 +251,17 @@ public class HitChance {
     public List<SpeedRange> reachableScoringSpeeds(double pitch) {
         List<SpeedRange> reachable = new ArrayList<>();
         for (SpeedRange range : scoringSpeeds(pitch)) {
-            double low = Math.max(range.low(), this.physicalValues.minVel);
-            double high = Math.min(range.high(), this.physicalValues.maxVel);
-            if (low < high) reachable.add(new SpeedRange(low, high));
+            SpeedRange part = reachable(range);
+            if (part != null) reachable.add(part);
         }
         return reachable;
+    }
+
+    /** The part of a range that the flywheel can be asked for, or null if there is none. */
+    private SpeedRange reachable(SpeedRange range) {
+        double low = Math.max(range.low(), this.physicalValues.minVel);
+        double high = Math.min(range.high(), this.physicalValues.maxVel);
+        return low < high ? new SpeedRange(low, high) : null;
     }
 
     /**
@@ -241,6 +271,14 @@ public class HitChance {
      * needs both real edges ({@link #reachableScoringSpeeds} applies the limits).
      */
     public List<SpeedRange> scoringSpeeds(double pitch) {
+        if (pitch != this.lastPitch) {
+            this.lastSpeeds = findScoringSpeeds(pitch);
+            this.lastPitch = pitch;
+        }
+        return this.lastSpeeds;
+    }
+
+    private List<SpeedRange> findScoringSpeeds(double pitch) {
         double slowest = Math.max(1e-3, this.physicalValues.minVel / SPEED_SPAN);
         double fastest = this.physicalValues.maxVel * SPEED_SPAN;
 
@@ -278,7 +316,7 @@ public class HitChance {
     }
 
     private List<SpeedRange> scoringSpeedsOnGrid(long index) {
-        return this.gridPitches.computeIfAbsent(index, i -> scoringSpeeds(i * this.pitchStep));
+        return this.gridPitches.computeIfAbsent(index, i -> findScoringSpeeds(i * this.pitchStep));
     }
 
     /** The scoring speed closest to where scoring starts or stops between two speeds. */

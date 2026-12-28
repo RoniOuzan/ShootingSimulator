@@ -31,8 +31,8 @@ public class PhysicalValues {
     public Double liftCoeff;
 
     /**
-     * How fast the shooter fires, which OPTIMAL picks its arc for: the faster, the flatter, as a slower ball takes less
-     * from the wheel. Null: every ball gets a wheel at full speed.
+     * How fast the shooter fires, and its flywheel, which OPTIMAL picks its arc and speed for. Null: every ball gets a
+     * wheel at full speed.
      */
     public Burst rapidFire;
 }
