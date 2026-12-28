@@ -143,8 +143,7 @@ class CalibratorTest {
     void shotsLoggedByTheRobotFindTheShooter(@TempDir File folder) {
         Truth truth = new Truth(0.5, 2.0, 0.62, 0.003, 0);
         for (int seed = 0; seed < 5; seed++) {
-            ShotLogger logger = new ShotLogger(folder);
-            FakeFlywheel robot = new FakeFlywheel(logger, seed);
+            FakeFlywheel robot = new FakeFlywheel(folder, seed);
             List<CalibrationShot> logged = new ArrayList<>();
             for (CalibrationShot shot : shoot(truth, 0.03, seed, STATIONARY, DRIVING)) {
                 robot.hood = shot.hood();
@@ -157,7 +156,7 @@ class CalibratorTest {
                 ShotLogger.Shot log = robot.logged.get(logged.size());
                 logged.add(new CalibrationShot(log.distance(), log.radialVelocity(), log.hoodDegrees(), log.wheelSurfaceSpeed(), shot.miss()));
             }
-            logger.close();
+            robot.logger.close();
             assertEquals(logged.size(), robot.logged.size());
 
             CalibrationResult result = calibrate(guess(0.5, 0.5), logged, false, true);

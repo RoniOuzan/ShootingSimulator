@@ -24,8 +24,9 @@ class ShotLoggerTest {
 
     private FakeFlywheel robot(long seed) {
         if (this.logger != null) this.logger.close();
-        this.logger = new ShotLogger(this.folder);
-        return new FakeFlywheel(this.logger, seed);
+        FakeFlywheel robot = new FakeFlywheel(this.folder, seed);
+        this.logger = robot.logger;
+        return robot;
     }
 
     @AfterEach
@@ -82,6 +83,63 @@ class ShotLoggerTest {
         }
     }
 
+    /** The robot only looks every 20 ms, but on average over a few shots it knows the recovery time much better than that. */
+    @ParameterizedTest(name = "gain {0}, a ball takes {1}, sensor {2}, driving {3}")
+    @CsvSource({"40, 0.07, false, 0", "25, 0.07, false, 0", "15, 0.07, false, 0", "25, 0.12, false, 0", "25, 0.07, true, 0", "25, 0.07, false, 2"})
+    void timesTheWheelsRecovery(double gain, double drop, boolean hasSensor, double radialVelocity) {
+        for (int seed = 0; seed < 5; seed++) {
+            FakeFlywheel robot = robot(seed);
+            robot.gain = gain;
+            robot.maxAcceleration = 200;
+            robot.drop = drop;
+            robot.hasSensor = hasSensor;
+            robot.spinUp(13);
+            double real = 0, logged = 0;
+            int shots = 20;
+            for (int i = 0; i < shots; i++) {
+                robot.drive(5, radialVelocity);
+                robot.setpoint = 13 + 0.02 * i; // it never stands still while driving
+                robot.run(0.5);
+                real += robot.fireAndTimeRecovery() / shots;
+                robot.run(0.3);
+                logged += this.logger.getLastRecovery() / shots;
+            }
+            assertEquals(shots, robot.logged.size());
+            assertEquals(real, logged, 0.012 + 0.05 * real, "seed " + seed);
+        }
+    }
+
+    /** What spoils a recovery leaves it empty, and never costs the shot itself. */
+    @Test
+    void aRecoveryThatWasNotSeenIsLeftOut() throws IOException {
+        FakeFlywheel robot = robot(1);
+        robot.gain = 12;
+        robot.maxAcceleration = 200;
+        robot.spinUp(13);
+        robot.fire();
+        robot.run(0.08); // the next ball comes before the wheel is back
+        robot.fire();
+        robot.run(0.6);
+        robot.fire(); // this one has all the time it needs
+        robot.run(0.6);
+        robot.fire();
+        robot.run(0.05);
+        robot.setpoint = 0; // switched off
+        robot.run(1);
+        robot.spinUp(13);
+        robot.gain = 1; // takes forever
+        robot.fire();
+        robot.run(2);
+        this.logger.close();
+
+        List<String> lines = Files.readAllLines(this.folder.listFiles()[0].toPath());
+        assertEquals(6, lines.size());
+        List<String> recoveries = lines.stream().skip(1).map(line -> line.split(",", -1)[6]).toList();
+        assertEquals(List.of("", ""), recoveries.subList(0, 2));
+        assertTrue(Double.parseDouble(recoveries.get(2)) > 150, recoveries.toString());
+        assertEquals(List.of("", ""), recoveries.subList(3, 5));
+    }
+
     @ParameterizedTest
     @ValueSource(doubles = {1, 3, 8, 30})
     void changingTheWheelSpeedIsNotAShot(double gain) {
@@ -134,18 +192,19 @@ class ShotLoggerTest {
         assertTrue(files[0].getName().matches("shots-\\d{4}-\\d\\d-\\d\\d_\\d\\d-\\d\\d-\\d\\d\\.csv"), files[0].getName());
 
         List<String> lines = Files.readAllLines(files[0].toPath());
-        assertEquals("shot,time,distance_m,radial_velocity_mps,hood_deg,wheel_speed_mps,miss_cm", lines.get(0));
+        assertEquals("shot,time,distance_m,radial_velocity_mps,hood_deg,wheel_speed_mps,recovery_ms,miss_cm", lines.get(0));
         assertEquals(3, lines.size());
         for (int i = 0; i < 2; i++) {
             String[] cells = lines.get(i + 1).split(",", -1);
             ShotLogger.Shot shot = robot.logged.get(i);
-            assertEquals(7, cells.length);
+            assertEquals(8, cells.length);
             assertEquals(String.valueOf(i + 1), cells[0]);
             assertEquals(shot.distance(), Double.parseDouble(cells[2]), 0.006);
             assertEquals(shot.radialVelocity(), Double.parseDouble(cells[3]), 0.006);
             assertEquals(shot.hoodDegrees(), Double.parseDouble(cells[4]), 0.006);
             assertEquals(shot.wheelSurfaceSpeed(), Double.parseDouble(cells[5]), 0.006);
-            assertEquals("", cells[6]);
+            assertTrue(Double.parseDouble(cells[6]) > 100, "this wheel is slow to recover: " + cells[6]);
+            assertEquals("", cells[7]);
         }
     }
 
@@ -153,8 +212,8 @@ class ShotLoggerTest {
     void aFolderThatCannotBeWrittenDoesNotStopTheRobot() throws IOException {
         File notAFolder = new File(this.folder, "file");
         Files.writeString(notAFolder.toPath(), "");
-        this.logger = new ShotLogger(notAFolder);
-        FakeFlywheel robot = new FakeFlywheel(this.logger, 1);
+        FakeFlywheel robot = new FakeFlywheel(notAFolder, 1);
+        this.logger = robot.logger;
         robot.spinUp(12);
         robot.fire();
         robot.run(1);

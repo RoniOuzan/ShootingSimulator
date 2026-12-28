@@ -31,9 +31,9 @@ import java.util.TreeMap;
  * distance to the next.
  * <p>
  * Those are the expected mechanism errors, and the balls are fired as fast as the shooter fires
- * ({@link HitChance#missChanceInBurst}), so no pitch has a better chance to score. A flywheel that can't keep up makes
- * the shot flatter: a slower ball takes less from it. The speed stays the best one for a wheel that is ready. Asking for
- * a little more, to make up for the balls that leave slower, hardly helps as long as the wheel keeps up.
+ * ({@link HitChance#missChanceInBurst}), so no pitch has a better chance to score. Which way that moves the shot depends
+ * on the flywheel. Strong motors bring back the same share of the speed after any shot, and a higher arc forgives the
+ * rest better. Motors that are already doing all they can need a flatter shot, whose slower balls take less from them.
  * <p>
  * At every pitch it takes the speed with the best chance, then picks the pitch with the lowest cost. The other
  * weights (speed, flight time, entry angle) decide between shots with about as much room.
@@ -181,7 +181,7 @@ public class TrajectoryOptimalChooser extends Chooser {
 
     /** The shot most likely to score at this pitch, or null if none does. */
     private Trajectory bestShotAt(double angle, boolean isFlat) {
-        double speed = chance(isFlat).bestSpeed(angle);
+        double speed = chance(isFlat).bestSpeedInBurst(angle);
         if (Double.isNaN(speed)) return null;
 
         Trajectory shot = this.centerBuilder.simulateTrajectory(speed, Rotation2d.fromDegrees(angle), true, isFlat);

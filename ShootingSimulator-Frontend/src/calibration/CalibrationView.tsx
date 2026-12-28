@@ -5,6 +5,7 @@ import Section from "../components/Section";
 import { Play } from "../components/Icons";
 import { liftFromSpin, liftValueOf, physicalValuesOf, type SharedConfig } from "../types";
 import type { ExportMechanism } from "../surface/mechanismExport";
+import RecoveryCard from "./RecoveryCard";
 import ShotTable from "./ShotTable";
 import CalibrationResults from "./CalibrationResults";
 import {
@@ -48,6 +49,8 @@ export default function CalibrationView({
   const [fittedShots, setFittedShots] = usePersistedState("calibration_fittedShots", "");
 
   const { shots, rowIds, withoutLanding, problem } = useMemo(() => parseShots(rows), [rows]);
+  // Shots for the wheel's recovery don't need a landing
+  const onlyTimed = rows.some((r) => r.recoveryMs != null) && rows.every((r) => r.missCm.trim() === "");
   const landingHeight = measuredAt === "TARGET" ? sharedConfig.target.center.y : sharedConfig.aerodynamics.radius;
   const standingCount = shots.filter(isStanding).length;
   const drivingCount = shots.length - standingCount;
@@ -119,6 +122,10 @@ export default function CalibrationView({
               it every loop. It writes down everything about a shot except where it landed.
             </li>
             <li>
+              <b>For fast shooting:</b> fire 10 or more balls, each at least a second after the last. The robot times how
+              soon the wheel is back at speed. They don't need a landing.
+            </li>
+            <li>
               <b>Put a mark on the floor</b> at a known distance from the shooter, under the target or on its own.
               Film each shot from the side so you can see where it crossed the target's height, or measure where
               it first touches the floor (then choose “Floor” as where you measured).
@@ -147,13 +154,17 @@ export default function CalibrationView({
 
         <ShotTable rows={rows} setRows={setRows} onLoadExample={loadExample} resultOfRow={resultOfRow} />
 
+        <RecoveryCard rows={rows} rapidFire={sharedConfig.rapidFire} onUse={(rapidFire) => updateConfig("rapidFire", rapidFire)} />
+
         <div className="result-block" ref={resultRef}>
           {withoutLanding > 0 && (
             <p className="hint">
               {withoutLanding === 1 ? "1 shot has no landing filled in and is left out." : `${withoutLanding} shots have no landing filled in and are left out.`}
             </p>
           )}
-          {problem && rows.length > 0 && <p className="calib-problem">{problem}</p>}
+          {problem && rows.length > 0 && (
+            onlyTimed ? <p className="hint">To calibrate the wheel's efficiency too, fill in where the shots landed.</p> : <p className="calib-problem">{problem}</p>
+          )}
           {reply?.error && <p className="calib-problem">The solver could not calibrate: {reply.error}</p>}
 
           {result && resultMatches ? (

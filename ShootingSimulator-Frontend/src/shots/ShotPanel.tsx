@@ -227,7 +227,7 @@ export default function ShotPanel({ mode, settings, shotCount, pathPeriod, bound
 
           <div className="shot-landings-head">
             <span>{wheel ? "Exit speed the wheel has" : "Where they land"}</span>
-            {wheel && <span>back at speed after {Math.round(wheel.recoveryTime * 1000)} ms</span>}
+            {wheel && <span>90% back after {Math.round(wheel.recoveryTime * 1000)} ms</span>}
             {!wheel && neverReached > 0 && <span className="shot-missed">{neverReached.toLocaleString("en-US")} never reached the target</span>}
           </div>
           {wheel ? (
@@ -241,6 +241,8 @@ export default function ShotPanel({ mode, settings, shotCount, pathPeriod, bound
   );
 }
 
+const CURVE_POINTS = 10; // from one ball to the next
+
 /** The wheel through the burst: every ball takes some of its speed, and those that come before it is back leave slower. */
 const drawWheel = (mode: ModeShots, wheel: WheelResult, time: number) => (ctx: CanvasRenderingContext2D, width: number, height: number) => {
   const color = MODE_COLORS[mode.type];
@@ -248,7 +250,7 @@ const drawWheel = (mode: ModeShots, wheel: WheelResult, time: number) => (ctx: C
   const left = 34;
   const base = height - 22;
   const last = balls[balls.length - 1];
-  const end = last.time + Math.min(last.recovery, 0.3) + 0.05;
+  const end = last.time + Math.min(1.5 * last.recovery, 0.4) + 0.05;
   const slowest = Math.min(...balls.map((ball) => ball.after), scoring?.low ?? setpoint);
   const fastest = Math.max(setpoint, scoring?.high ?? setpoint);
   const pad = (fastest - slowest) * 0.08;
@@ -272,13 +274,13 @@ const drawWheel = (mode: ModeShots, wheel: WheelResult, time: number) => (ctx: C
     ctx.lineTo(x(ball.time), y(ball.after));
     const next = balls[i + 1];
     const until = Math.min(next?.time ?? end, time);
-    const backAt = ball.time + ball.recovery;
-    if (backAt <= until) {
-      ctx.lineTo(x(backAt), y(setpoint));
-      ctx.lineTo(x(until), y(setpoint));
-    } else {
-      const reached = next && next.time <= time ? next.before : ball.after + (setpoint - ball.after) * ((until - ball.time) / ball.recovery);
-      ctx.lineTo(x(until), y(reached));
+    // It comes back quickly at first and eases in at the end, to exactly what the next ball finds
+    const missing = setpoint - ball.after;
+    const found = next ? setpoint - next.before : 0;
+    const rate = next && found > 1e-6 ? Math.log(missing / found) / (next.time - ball.time) : Math.LN10 / ball.recovery;
+    for (let k = 1; k <= CURVE_POINTS; k++) {
+      const since = ((until - ball.time) * k) / CURVE_POINTS;
+      ctx.lineTo(x(ball.time + since), y(setpoint - missing * Math.exp(-rate * since)));
     }
   });
   ctx.stroke();

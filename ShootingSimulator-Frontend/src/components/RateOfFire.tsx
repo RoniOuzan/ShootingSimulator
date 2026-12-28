@@ -7,16 +7,13 @@ interface Props {
 }
 
 /** How fast it shoots. */
-export function BurstSliders({ rapidFire, onChange }: Props) {
+export function RateSlider({ rapidFire, onChange }: Props) {
   return (
-    <>
-      <ControlSlider
-        label="Balls per second" value={rapidFire.ballsPerSecond} min={1} max={30} step={1} precision={0} unit="/s"
-        hint="Optimal picks its arc for this. The faster, the flatter, so the wheel can keep up. Use 1 for single shots."
-        onChange={(ballsPerSecond) => onChange({ ...rapidFire, ballsPerSecond })}
-      />
-      <ControlSlider label="Balls in a burst" value={rapidFire.balls} min={5} max={100} step={5} precision={0} unit="" onChange={(balls) => onChange({ ...rapidFire, balls: Math.round(balls) })} />
-    </>
+    <ControlSlider
+      label="Balls per second" value={rapidFire.ballsPerSecond} min={1} max={30} step={1} precision={0} unit="/s"
+      hint="Optimal picks its arc and speed so that a fast burst scores the most. Use 1 for single shots."
+      onChange={(ballsPerSecond) => onChange({ ...rapidFire, ballsPerSecond })}
+    />
   );
 }
 
@@ -31,6 +28,11 @@ export function FlywheelFields({ rapidFire, onChange, ballMass, isCalibrated }: 
 
   return (
     <>
+      <ControlSlider
+        label="Recovery time" value={Math.round(flywheel.recovery * 1000)} min={20} max={500} step={5} precision={0} unit="ms"
+        hint="After one ball, until the wheel has 90% of the lost speed back. The robot can measure it: see the Calibration tab."
+        onChange={(milliseconds) => setWheel({ recovery: milliseconds / 1000 })}
+      />
       <label className="motor-field">
         Motor
         <select value={flywheel.motor} onChange={(e) => setWheel({ motor: e.target.value as Flywheel["motor"] })}>
@@ -58,11 +60,6 @@ export function FlywheelFields({ rapidFire, onChange, ballMass, isCalibrated }: 
       />
       <ControlSlider label="Supply limit" value={flywheel.supplyLimit} min={10} max={120} step={5} unit="A" onChange={(supplyLimit) => setWheel({ supplyLimit })} />
       <ControlSlider label="Stator limit" value={flywheel.statorLimit} min={10} max={240} step={5} unit="A" onChange={(statorLimit) => setWheel({ statorLimit })} />
-      <ControlSlider
-        label="Controller push" value={Math.round(flywheel.push * 100)} min={10} max={100} step={5} unit="%"
-        hint="How much of that it really uses, as it eases off near its speed. On a robot, set it so the recovery time matches."
-        onChange={(percent) => setWheel({ push: percent / 100 })}
-      />
       {isCalibrated ? (
         <p className="hint">Exit speed is {flywheel.efficiency.toFixed(2)} of the wheel's speed, from your calibration.</p>
       ) : (

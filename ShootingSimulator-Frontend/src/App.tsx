@@ -7,7 +7,7 @@ import QuickShotView from "./quick/QuickShotView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
 import { NARROW, PHONE, useMediaQuery } from "./hooks/useMediaQuery";
 import { usePersistedState } from "./hooks/usePersistedState";
-import { DEFAULT_RAPID_FIRE, averageEfficiency } from "./rapidFire";
+import { DEFAULT_RAPID_FIRE, averageEfficiency, completeRapidFire } from "./rapidFire";
 import { innerRadiusOf, type OptimalResults, type SharedConfig, type SimulationResults, type SimulationType, type SolvedShot } from "./types";
 import type { ShotTestResults } from "./shots/shotTest";
 import type { ExportMechanism } from "./surface/mechanismExport";
@@ -63,7 +63,7 @@ export default function App() {
   const [oldRapidFire] = usePersistedState("shots_rapidFire", DEFAULT_RAPID_FIRE);
   // Every tab sends what the sidebar shows, also when it was never set.
   const sharedConfig = useMemo<SharedConfig>(() => {
-    const rapidFire = savedConfig.rapidFire ?? oldRapidFire;
+    const rapidFire = completeRapidFire(savedConfig.rapidFire ?? oldRapidFire);
     return {
       ...savedConfig,
       aerodynamics: { ...savedConfig.aerodynamics, innerRadius: innerRadiusOf(savedConfig.aerodynamics) },

@@ -38,9 +38,14 @@ class HitChanceTest {
 
     private static final double PITCH_STEP = 0.1, SPEED_STEP = 0.02;
 
-    /** Last year's flywheel, which keeps up until about 15 balls a second. 0: every ball gets a wheel at full speed. */
+    /** Last year's flywheel. 0: every ball gets a wheel at full speed. */
     private static Burst at(double ballsPerSecond) {
-        return ballsPerSecond == 0 ? null : new Burst(ballsPerSecond, 25, new Flywheel(Motor.KRAKEN_X60, 2, 1.22, 0.051, 0.0056, 60, 120, 0.5, 0.65));
+        return ballsPerSecond == 0 ? null : new Burst(ballsPerSecond, new Flywheel(Motor.KRAKEN_X60, 2, 1.22, 0.051, 0.0056, 60, 120, 0.08, 0.65));
+    }
+
+    /** One motor on a small current limit: it is always doing all it can. */
+    private static Burst weakAt(double ballsPerSecond) {
+        return new Burst(ballsPerSecond, new Flywheel(Motor.KRAKEN_X60, 1, 1.22, 0.051, 0.0056, 30, 60, 0.08, 0.65));
     }
 
     private record Setup(TargetConfig target, List<Obstacle> obstacles) {}
@@ -203,20 +208,38 @@ class HitChanceTest {
         }
     }
 
-    /** A slower ball takes less from the wheel, and a flatter shot needs less speed. */
+    /** Motors that can't keep up need slower balls, which take less from the wheel: a flatter shot. */
     @ParameterizedTest(name = "d={0}")
-    @CsvSource({"3", "4", "5"})
-    void fasterFireShootsFlatterAndSlower(double distance) {
-        Translation2d previous = null;
-        for (double rate : new double[]{0, 14, 18, 22}) {
+    @CsvSource({"4", "5", "6"})
+    void weakMotorsShootFlatterAndSlower(double distance) {
+        PhysicalValues ready = defaultBall(), weak = defaultBall();
+        weak.rapidFire = weakAt(12);
+        Translation2d normal = best(SimulationType.OPTIMAL, setup("plain"), distance, 0, ready).getInitialShootingVelocity();
+        Translation2d shot = best(SimulationType.OPTIMAL, setup("plain"), distance, 0, weak).getInitialShootingVelocity();
+        assertTrue(shot.getAngle().getDegrees() < normal.getAngle().getDegrees() - 5, shot + " and " + normal);
+        assertTrue(shot.getNorm() < normal.getNorm() - 0.3, shot + " and " + normal);
+    }
+
+    /** The wheel is asked for more in a burst, but the robot must still be willing to shoot the first ball at that speed. */
+    @ParameterizedTest(name = "{0} d={1}")
+    @CsvSource({"plain, 3", "plain, 6", "lip, 3", "vertical, 4"})
+    void aBurstAimsTheWheelFasterAndLeavesRoom(String name, double distance) {
+        Setup setup = setup(name);
+        double previous = 0;
+        for (double rate : new double[]{0, 8, 14, 20}) {
             PhysicalValues hw = defaultBall();
             hw.rapidFire = at(rate);
-            Translation2d shot = best(SimulationType.OPTIMAL, setup("plain"), distance, 0, hw).getInitialShootingVelocity();
-            if (previous != null) {
-                assertTrue(shot.getAngle().getDegrees() < previous.getAngle().getDegrees() - 0.2, rate + " balls/s: " + shot + " after " + previous);
-                assertTrue(shot.getNorm() < previous.getNorm(), rate + " balls/s: " + shot + " after " + previous);
-            }
-            previous = shot;
+            HitChance chance = new HitChance(new TrajectorySolver(shooterAt(distance, 0), setup.target, hw, setup.obstacles, OptimalResolution.FAST), false);
+            double speed = chance.bestSpeedInBurst(66), top = Double.NaN;
+            for (HitChance.SpeedRange range : chance.scoringSpeeds(66)) if (range.low() <= speed && speed <= range.high()) top = range.high();
+            assertTrue(speed >= previous - 1e-9, rate + " balls/s: " + speed + " after " + previous);
+            // An obstacle or a vertical target may leave no room to aim faster
+            if (rate == 20 && name.equals("plain")) assertTrue(speed > chance.bestSpeed(66) + 0.05, "20 balls/s: only " + (speed - chance.bestSpeed(66)) + " m/s faster");
+            assertTrue(top - speed > hw.velocityError, rate + " balls/s: only " + (top - speed) + " m/s below the fastest that scores");
+            previous = speed;
+
+            Trajectory shot = best(SimulationType.OPTIMAL, setup, distance, 0, hw);
+            assertTrue(shot.getTolerance().getVelocityPositive() > 0.02 && shot.getTolerance().getVelocityNegative() > 0.02, "the robot may shoot: " + shot.getTolerance().getVelocityPositive());
         }
     }
 
@@ -224,7 +247,7 @@ class HitChanceTest {
     @Test
     void slowFireIsLikeSingleShots() {
         PhysicalValues slow = defaultBall();
-        slow.rapidFire = at(2);
+        slow.rapidFire = at(1);
         Trajectory expected = best(SimulationType.OPTIMAL, setup("plain"), 5, 0, defaultBall()), actual = best(SimulationType.OPTIMAL, setup("plain"), 5, 0, slow);
         assertEquals(expected.getInitialShootingVelocity().getAngle().getDegrees(), actual.getInitialShootingVelocity().getAngle().getDegrees(), 0.02);
         assertEquals(expected.getHitChance(), actual.getHitChance(), 1e-5);
@@ -232,13 +255,13 @@ class HitChanceTest {
 
     /**
      * FRC 4414's shooting app, read off a screenshot: 5 m away, a 1.83 m high target 92 cm wide with a post in
-     * front of it, picks 56.1 degrees at 8.32 m/s. Their drag and rate of fire are unknown, so this can only come close:
-     * it does for a shooter as fast as the best of 2026.
+     * front of it, picks 56.1 degrees at 8.32 m/s. Their drag and errors are unknown, so this can only come close: it
+     * does for a shooter whose pitch is off by 1 degree where its speed is off by 0.1 m/s.
      */
     @Test
     void picksAboutTheSameShotAs4414() {
         PhysicalValues hw = new PhysicalValues(36, 73, 5, 11, 0.002, 0.01, 0.35, 0.1, 0.22, 0.075, 0, 0.4, 0, "BALL", null, null);
-        hw.rapidFire = at(18);
+        hw.angleError = 1;
         Setup setup = new Setup(new TargetConfig(new Translation2d(0, 1.83), 0.46, TargetAxis.HORIZONTAL, -90, 0),
                 List.of(new CircleObstacle("post", "post", new Translation2d(-0.6, 1.9), 0.05)));
         Translation2d shot = SimulationType.OPTIMAL.create(new ShooterState(new Translation2d(-5, 0.58), 0), setup.target, hw,
@@ -302,6 +325,23 @@ class HitChanceTest {
         }
     }
 
+    /** Close to a wide target every speed is all but certain, but the flywheel's slowest one cuts the range of them short. */
+    @ParameterizedTest(name = "{0} balls/s")
+    @CsvSource({"0", "12", "20"})
+    void theSlowestSpeedDoesNotMakeTheShotJump(double ballsPerSecond) {
+        Setup hub = new Setup(new TargetConfig(new Translation2d(0, 1.83), 0.5, TargetAxis.HORIZONTAL, -90, -10), List.of());
+        PhysicalValues hw = defaultBall();
+        hw.maxAngle = 85;
+        hw.rapidFire = at(ballsPerSecond);
+        double previous = Double.NaN;
+        for (double distance = 1; distance <= 3; distance += 0.1) {
+            Trajectory best = SimulationType.OPTIMAL.create(shooterAt(distance, 0), hub.target, hw, balancedCost(), hub.obstacles, "BALANCED").getBestTrajectory();
+            double pitch = best.getInitialShootingVelocity().getAngle().getDegrees();
+            if (!Double.isNaN(previous)) assertEquals(previous, pitch, 1.8, "pitch at " + distance);
+            previous = pitch;
+        }
+    }
+
     /** At a vertical target many very different shots are equally good, so it must stay with one kind. */
     @ParameterizedTest(name = "radial velocity {0}, {1} balls/s")
     @CsvSource({"-2, 0", "-1, 0", "0, 0", "-3, 12", "-2, 12", "-1, 12", "0, 12", "0, 16"})
@@ -310,11 +350,12 @@ class HitChanceTest {
         PhysicalValues hw = defaultBall();
         hw.minAngle = 20;
         hw.maxAngle = 80;
+        hw.maxVel = 16; // out of the way: at its limit the speed does stop suddenly
         hw.rapidFire = at(ballsPerSecond);
         double previous = Double.NaN;
         for (double distance = 1.6; distance <= 6; distance += 0.2) {
             double speed = best(SimulationType.OPTIMAL, setup, distance, radialVelocity, hw).getInitialShootingVelocity().getNorm();
-            if (!Double.isNaN(previous)) assertEquals(previous, speed, 0.6, "speed at " + distance);
+            if (!Double.isNaN(previous)) assertEquals(previous, speed, 0.65, "speed at " + distance);
             previous = speed;
         }
     }

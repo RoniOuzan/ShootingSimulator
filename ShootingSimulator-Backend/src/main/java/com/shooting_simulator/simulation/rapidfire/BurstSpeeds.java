@@ -10,6 +10,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class BurstSpeeds {
 
     private static final double SPACING = 0.1; // m/s between the speeds that are kept
+    /** After the first few the wheel is as slow as it gets, so a longer burst hardly changes the best shot. */
+    private static final int BALLS = 25;
 
     private static volatile BurstSpeeds newest;
 
@@ -55,8 +57,16 @@ public final class BurstSpeeds {
         return shares;
     }
 
+    /** The speed the balls get on average, as a share of the setpoint. */
+    public double average(double setpoint) {
+        double[] shares = shares(setpoint);
+        double average = 0;
+        for (int i = 0; i < shares.length; i++) average += shares[i] * i / (shares.length - 1);
+        return average;
+    }
+
     private double[] sharesAt(int index) {
         return this.shares.computeIfAbsent(index, i ->
-                new RapidFire(this.burst.flywheel(), this.ballMass, i * SPACING).speedShares(this.burst.balls(), this.burst.ballsPerSecond()));
+                new RapidFire(this.burst.flywheel(), this.ballMass, i * SPACING).speedShares(BALLS, this.burst.ballsPerSecond()));
     }
 }

@@ -20,23 +20,23 @@ export interface Flywheel {
   inertia: number;
   supplyLimit: number;
   statorLimit: number;
-  /** The share of what the motors may use that the controller really uses to get back to speed, 0 to 1. */
-  push: number;
+  /** Seconds from when a ball slows the wheel down until 90% of the lost speed is back. */
+  recovery: number;
   /** Exit speed for every m/s of the wheel's surface. */
   efficiency: number;
 }
 
 export interface RapidFire {
   ballsPerSecond: number;
-  /** In one burst. */
-  balls: number;
   flywheel: Flywheel;
 }
 
-/** Last year's shooter. The inertia is what its feedforward (kA) says; the push is a guess. */
+/**
+ * Last year's shooter. The inertia is what its feedforward (kA) says, and the recovery what a simulation of its
+ * controller gives (kP 0.6, kV 0.126, kA 0.02, and a ball that stays on the wheel for 20 ms).
+ */
 export const DEFAULT_RAPID_FIRE: RapidFire = {
   ballsPerSecond: 12,
-  balls: 25,
   flywheel: {
     motor: "KRAKEN_X60",
     motors: 2,
@@ -45,10 +45,16 @@ export const DEFAULT_RAPID_FIRE: RapidFire = {
     inertia: 0.0056,
     supplyLimit: 60,
     statorLimit: 120,
-    push: 0.5,
+    recovery: 0.08,
     efficiency: 0.65,
   },
 };
+
+/** What was saved, with the default for anything an older version did not have. */
+export const completeRapidFire = (saved?: Partial<RapidFire>): RapidFire => ({
+  ballsPerSecond: saved?.ballsPerSecond ?? DEFAULT_RAPID_FIRE.ballsPerSecond,
+  flywheel: { ...DEFAULT_RAPID_FIRE.flywheel, ...saved?.flywheel },
+});
 
 /** How fast a calibrated shooter shoots for its wheel speed, in the middle of the hood angles it was measured at. */
 export const averageEfficiency = (m: ExportMechanism) =>
@@ -75,7 +81,7 @@ export interface WheelShot {
   time: number;
   before: number;
   after: number;
-  /** Seconds from there back to full speed. */
+  /** Seconds until 90% of the speed that is missing then is back. */
   recovery: number;
 }
 
@@ -83,7 +89,7 @@ export interface WheelShot {
 export interface WheelResult {
   /** Slower than the shot asks for when the motors can't get there. */
   setpoint: number;
-  /** Seconds from one ball until the wheel is back at full speed. */
+  /** Seconds from one ball until 90% of the speed it took is back. */
   recoveryTime: number;
   /** The share of balls that score, over many bursts. */
   hitChance: number;
