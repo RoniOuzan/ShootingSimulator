@@ -30,14 +30,9 @@ public class PhysicalValues {
     public Double liftCoeff;
 
     /**
-     * How many degrees of pitch error OPTIMAL takes to be as likely as 1 m/s of speed error. More makes it shoot
-     * flatter. Null means {@link #DEFAULT_PITCH_PER_SPEED}; older saved configs do not send it.
+     * What OPTIMAL plans for. True: the best chance to score with {@link #angleError} and {@link #velocityError}, for
+     * a wheel that is back at speed before every ball. False (also in older saved configs): rapid fire, a flatter shot
+     * that takes less from the wheel.
      */
-    public Double pitchPerSpeed;
-
-    public static final double DEFAULT_PITCH_PER_SPEED = 10;
-
-    public double pitchPerSpeedOrDefault() {
-        return this.pitchPerSpeed == null ? DEFAULT_PITCH_PER_SPEED : this.pitchPerSpeed;
-    }
+    public boolean singleShots;
 }

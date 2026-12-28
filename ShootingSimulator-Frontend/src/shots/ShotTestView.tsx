@@ -140,6 +140,12 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
             Both modes get the same random errors. Change their size under "Expected mechanism error" in Settings.
             {isRapid && " The balls also come a little unevenly, and the battery is taken as a steady 12 V."}
           </p>
+          {isRapid === sharedConfig.hardware.singleShots && (
+            <p className="hint">
+              {isRapid ? "This is rapid fire, but Optimal plans for single shots." : "This fires one by one, but Optimal plans for rapid fire."}
+              {" "}Change that under "Optimal plans for" in Settings.
+            </p>
+          )}
         </div>
       </aside>
     </div>

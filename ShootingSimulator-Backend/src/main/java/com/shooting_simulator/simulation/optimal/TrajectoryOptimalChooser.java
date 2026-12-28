@@ -25,21 +25,24 @@ import java.util.TreeMap;
  * Chooses the shot with the most room for error anywhere in the target, not the one aimed at its centre.
  * <p>
  * Think of every pitch and speed that scores as an area. The best shot sits where the biggest ellipse fits inside
- * it, an ellipse as wide in degrees as it is high in m/s times {@code pitchPerSpeed}. Only that balance matters, so
- * the shooter's real errors don't have to be known. How big the biggest ellipse is hardly changes over many
- * pitches, so picking it directly would jump around. Instead this takes the shot with the best {@link HitChance}
- * for errors of that shape: the same shot when the errors are small, and smooth from one distance to the next.
+ * it, an ellipse as wide in degrees as it is high in m/s times {@link #pitchPerSpeed}. How big the biggest ellipse is
+ * hardly changes over many pitches, so picking it directly would jump around. Instead this takes the shot with the
+ * best {@link HitChance} for errors of that shape: the same shot when the errors are small, and smooth from one
+ * distance to the next.
+ * <p>
+ * For single shots those are the expected mechanism errors, so no shot has a better chance to score. For rapid fire
+ * they are fixed, with more pitch error than most shooters have. That gives a flatter and slower shot, whose balls take
+ * less from the wheel, so it is back at speed sooner. In a fast burst that decides more than anything else.
  * <p>
  * At every pitch it takes the speed with the best chance, then picks the pitch with the lowest cost. The other
- * weights (speed, flight time, entry angle) decide between shots with about as much room. The expected mechanism
- * error only sets the tolerance and the chance to score that the shot is reported with.
+ * weights (speed, flight time, entry angle) decide between shots with about as much room.
  */
 public class TrajectoryOptimalChooser extends Chooser {
 
     private static final int SWEEP_DIVIDER = 200;
     private static final double SEARCH_STEP = 1; // degrees
 
-    private static final double MISS_TARGET_COST = 100;
+    private static final double MISS_TARGET_COST = Double.POSITIVE_INFINITY;
 
     /** At a robustness weight of 1, each extra 1% chance to miss costs 0.5: as much as 1 s of flight at a weight of 0.5. */
     private static final double SCALE_MISS_CHANCE = 50;
@@ -60,8 +63,11 @@ public class TrajectoryOptimalChooser extends Chooser {
     private static final double SCALE_TIME = 1.0;
     private static final double SCALE_ANGLE = 0.01;
 
-    /** The speed error the balance is applied to, in m/s. Its size hardly changes the shot, only its shape does. */
-    private static final double ASSUMED_SPEED_ERROR = 0.1;
+    /**
+     * The errors rapid fire plans for: degrees and m/s. Smaller expected errors are scaled up to one of these too. With
+     * tiny ones every shot is certain, and what is left to tell them apart is rounding.
+     */
+    private static final double PITCH_ERROR = 1, SPEED_ERROR = 0.1;
 
     private static final double TILT_PROBE = 0.25;      // degrees to each side, to measure the tolerance's tilt
     private static final double TOLERANCE_STEP = 0.1;   // degrees
@@ -71,14 +77,15 @@ public class TrajectoryOptimalChooser extends Chooser {
     private final TrajectorySolver centerBuilder;
 
     private final List<Boolean> phases;
+    private final double pitchPerSpeed;
     private final HitChance flatChance;
     private final HitChance lobChance;
 
     private Trajectory bestTrajectory;
     private boolean isSolved = false;
 
-    /** The best shot at one pitch, and how big an error it can take ({@link HitChance#errorRoom}, m/s). */
-    public record PitchScore(double angle, double speed, double room, double cost) {}
+    /** The best shot at one pitch, and how big an error it can take. */
+    public record PitchScore(double angle, double speed, ErrorRoom room, double cost) {}
 
     /** The biggest ellipse of errors that all score: half its height in m/s and half its width in degrees. */
     public record ErrorRoom(double speed, double pitch) {}
@@ -87,9 +94,15 @@ public class TrajectoryOptimalChooser extends Chooser {
         super(target, physicalValues, costWeights, obstacles, resolution);
 
         this.centerBuilder = new TrajectorySolver(state, target, physicalValues, obstacles, resolution);
-        double assumedPitchError = ASSUMED_SPEED_ERROR * physicalValues.pitchPerSpeedOrDefault();
-        this.flatChance = new HitChance(this.centerBuilder, true, assumedPitchError, ASSUMED_SPEED_ERROR);
-        this.lobChance = new HitChance(this.centerBuilder, false, assumedPitchError, ASSUMED_SPEED_ERROR);
+        double pitchError = PITCH_ERROR, speedError = SPEED_ERROR;
+        if (physicalValues.singleShots) {
+            double scale = Math.max(1, Math.min(PITCH_ERROR / physicalValues.angleError, SPEED_ERROR / physicalValues.velocityError));
+            pitchError = physicalValues.angleError * scale;
+            speedError = physicalValues.velocityError * scale;
+        }
+        this.pitchPerSpeed = pitchError / speedError;
+        this.flatChance = new HitChance(this.centerBuilder, true, pitchError, speedError);
+        this.lobChance = new HitChance(this.centerBuilder, false, pitchError, speedError);
         // A vertical target is only ever passed once, so there both phases are the same shot
         this.phases = target.axis() == TargetAxis.VERTICAL ? List.of(false) : List.of(true, false);
     }
@@ -106,14 +119,13 @@ public class TrajectoryOptimalChooser extends Chooser {
     /** The room for error of the best shot, or null if there is none. */
     public ErrorRoom getErrorRoom() {
         Trajectory best = getBestTrajectory();
-        if (best == null) return null;
-        double room = errorRoom(best);
-        return new ErrorRoom(room, room * this.physicalValues.pitchPerSpeedOrDefault());
+        return best == null ? null : errorRoom(best);
     }
 
-    private double errorRoom(Trajectory shot) {
-        return chance(shot.isFlat()).errorRoom(shot.getInitialShootingVelocity().getAngle().getDegrees(),
-                shot.getInitialShootingVelocity().getNorm(), this.physicalValues.pitchPerSpeedOrDefault());
+    private ErrorRoom errorRoom(Trajectory shot) {
+        double room = chance(shot.isFlat()).errorRoom(shot.getInitialShootingVelocity().getAngle().getDegrees(),
+                shot.getInitialShootingVelocity().getNorm(), this.pitchPerSpeed);
+        return new ErrorRoom(room, room * this.pitchPerSpeed);
     }
 
     /** The chance to score with the assumed errors: what shots are compared by. */

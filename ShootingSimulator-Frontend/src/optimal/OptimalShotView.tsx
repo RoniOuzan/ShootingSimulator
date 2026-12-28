@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useBestShot, useCharts } from "../solver/useNewestAnswer";
 import {
-  DEFAULT_PITCH_PER_SPEED,
   parseVelocityVector,
   untilTarget,
   type OptimalResults,
@@ -114,7 +113,6 @@ export default function OptimalShotView({
               bestAngle={results.bestTrajectory && parseVelocityVector(results.bestTrajectory.initialShootingVelocity).angle}
               minAngle={sharedConfig.hardware.minAngle}
               maxAngle={sharedConfig.hardware.maxAngle}
-              pitchPerSpeed={sharedConfig.hardware.pitchPerSpeed ?? DEFAULT_PITCH_PER_SPEED}
             />
           </section>
           <section className="view-panel">

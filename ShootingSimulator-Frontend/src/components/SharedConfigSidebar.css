@@ -206,6 +206,10 @@
   border-radius: var(--radius-md);
 }
 
+.segmented + .slider-hint {
+  margin: 6px 0 0;
+}
+
 .segmented.wrap {
   flex-wrap: wrap;
   margin-bottom: 14px;

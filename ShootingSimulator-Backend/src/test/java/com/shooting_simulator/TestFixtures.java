@@ -53,7 +53,7 @@ public final class TestFixtures {
                 spinRPSPerMS,
                 shape,
                 null,   // liftCoeff: the shape's default
-                null    // pitchPerSpeed: the default
+                false   // singleShots
         );
     }
 

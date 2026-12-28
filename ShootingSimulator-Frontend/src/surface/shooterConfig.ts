@@ -4,7 +4,7 @@ export interface TargetVariable {
   name: string;            // Display name
   unit: string;            // Unit for charts
   isBoundaryAxis?: boolean; // Does this variable dictate the Min/Max bounds? (e.g., the pivot angle)
-  tryDegreesUpTo?: number; // Boundary axis only: also tries the degrees up to this one, and keeps the most accurate
+  tryDegreesUpTo?: number; // Free pitch only: also tries the degrees up to this one, and keeps the most accurate
   degrees: {
     normal: number | null;
     min: number | null;
@@ -98,6 +98,7 @@ export const TARGET_VARIABLES: Record<string, TargetVariable> = {
     name: "Ellipse Angle Tolerance",
     unit: "°",
     isBoundaryAxis: false,
+    tryDegreesUpTo: 9,
     degrees: { normal: 7, min: 7, max: 7 },
     thresholds: { excellent: 0.3, acceptable: 1 },
     derivative: false,

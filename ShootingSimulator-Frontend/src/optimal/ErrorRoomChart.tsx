@@ -17,11 +17,10 @@ interface Props {
   bestAngle: number | null;
   minAngle: number;
   maxAngle: number;
-  pitchPerSpeed: number;
 }
 
 /** How far off the best shot at every pitch can be and still score. */
-export default function ErrorRoomChart({ scores, bestAngle, minAngle, maxAngle, pitchPerSpeed }: Props) {
+export default function ErrorRoomChart({ scores, bestAngle, minAngle, maxAngle }: Props) {
   if (scores.length === 0) {
     return <EmptyChart title="No shot to rate yet">Nothing scores from here, or the first solve is still running.</EmptyChart>;
   }
@@ -29,7 +28,7 @@ export default function ErrorRoomChart({ scores, bestAngle, minAngle, maxAngle, 
   const tooltip = (
     <ChartTooltip
       title={(label) => `Pitch ${(+label).toFixed(1)}°`}
-      sub={(p) => `±${p[0].payload.room.toFixed(2)} m/s or ±${(p[0].payload.room * pitchPerSpeed).toFixed(1)}° at ${p[0].payload.speed.toFixed(2)} m/s`}
+      sub={(p) => `±${p[0].payload.room.speed.toFixed(2)} m/s or ±${p[0].payload.room.pitch.toFixed(1)}° at ${p[0].payload.speed.toFixed(2)} m/s`}
     />
   );
 
@@ -49,7 +48,7 @@ export default function ErrorRoomChart({ scores, bestAngle, minAngle, maxAngle, 
               label={{ position: "top", value: "Best", fill: CHART.accent, fontSize: 12 }}
             />
           )}
-          <Line type="linear" dataKey="room" name="Room for error (m/s)" stroke={CHART.green} strokeWidth={3} dot={false} isAnimationActive={false} />
+          <Line type="linear" dataKey="room.speed" name="Room for error (m/s)" stroke={CHART.green} strokeWidth={3} dot={false} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </div>

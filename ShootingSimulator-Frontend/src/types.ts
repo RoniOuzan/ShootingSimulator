@@ -53,12 +53,9 @@ export interface HardwareLimits {
   velocityRobustness: number;
   angleError: number;
   velocityError: number;
-  /** Degrees of pitch error OPTIMAL takes to be as likely as 1 m/s of speed error. Unset in older saved configs. */
-  pitchPerSpeed?: number;
+  /** Optimal plans for single shots, with the best chance to score, instead of rapid fire. Unset in older saved configs. */
+  singleShots?: boolean;
 }
-
-/** Must match PhysicalValues.DEFAULT_PITCH_PER_SPEED. */
-export const DEFAULT_PITCH_PER_SPEED = 10;
 
 export interface TargetParams {
   center: Translation2d;
@@ -151,15 +148,15 @@ export interface SimulationResults {
   costData: any[];
 }
 
-/** The best shot at one pitch, and how big an error it can take (m/s). */
+/** The best shot at one pitch, and how big an error it can take. */
 export interface PitchScore {
   angle: number;
   speed: number;
-  room: number;
+  room: ErrorRoom;
   cost: number;
 }
 
-/** The biggest ellipse of errors around the best shot that all score: half its height (m/s) and half its width (degrees). */
+/** The biggest ellipse of errors around a shot that all score: half its height (m/s) and half its width (degrees). */
 export interface ErrorRoom {
   speed: number;
   pitch: number;

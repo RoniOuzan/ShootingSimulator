@@ -69,26 +69,29 @@ interface Props {
 /** Points per term a fit needs: with fewer, a high degree follows the points but wiggles between them. */
 const POINTS_PER_TERM = 1.5;
 
-/** What the pitch has to get right, besides the points it is fitted to. */
-interface PitchGoal {
-  /** Where it must stay past the pivot limit. */
+/** What the outputs with a free pitch have to get right, besides the points they are fitted to. */
+interface FreePitchGoal {
+  /** Where the pitch must stay past the pivot limit. */
   limits: LimitSample[];
-  /** The simulator's pitch everywhere the robot may shoot, also between the grid points. */
-  checks: FitSample[];
+  /** The simulator's values of an output everywhere the robot may shoot, also between the grid points. */
+  checks: (key: string) => FitSample[];
   minAngle: number;
   maxAngle: number;
 }
 
 /**
  * Keeping the pitch past the pivot limits can bend a curve of one degree a lot, everywhere, and hardly touch one of
- * the next degree. Which one differs per surface, so this tries them all and keeps the most accurate.
+ * the next degree, and the tilt of a high shot's tolerance needs more than a flat one's. Which degree is best differs
+ * per surface, so this tries them all and keeps the most accurate.
  */
-function fitPitch(samples: FitSample[], degrees: number[], { limits, checks, minAngle, maxAngle }: PitchGoal) {
+function fitBest(key: string, samples: FitSample[], degrees: number[], { limits, checks, minAngle, maxAngle }: FreePitchGoal) {
+  const isPitch = TARGET_VARIABLES[key].isBoundaryAxis;
+  const known = checks(key);
   const fits = degrees.map((degree) => {
-    const model = fitPolynomialPastLimits(samples, limits, degree);
-    const errors = checks.map(({ distance, radialVelocity, value }) => {
-      const pitch = model.predict([getPolynomialFeatures(distance, radialVelocity, degree).features])[0][0];
-      return Math.abs(Math.min(maxAngle, Math.max(minAngle, pitch)) - value);
+    const model = isPitch ? fitPolynomialPastLimits(samples, limits, degree) : fitPolynomial(samples, degree);
+    const errors = known.map(({ distance, radialVelocity, value }) => {
+      const fitted = model.predict([getPolynomialFeatures(distance, radialVelocity, degree).features])[0][0];
+      return Math.abs((isPitch ? Math.min(maxAngle, Math.max(minAngle, fitted)) : fitted) - value);
     });
     return { model, degree, error: withinShare(errors, 0.99) };
   });
@@ -102,11 +105,11 @@ function withinShare(values: number[], share: number): number {
 }
 
 /**
- * Fits every output of one regime. goal: only for the normal regime, the one with a pitch to fit.
+ * Fits every output of one regime. goal: only for the normal regime, the one with a free pitch.
  * The tolerances and their tilt are fitted only to points the robot may shoot from. Next to the last safe shot the
  * tolerance falls straight to 0, and a polynomial that has to follow that drop is wrong at the good points too.
  */
-function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max", goal?: PitchGoal): ModelState {
+function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max", goal?: FreePitchGoal): ModelState {
   const result: ModelState = { models: {}, degrees: {} };
   if (data.length === 0) return result;
 
@@ -122,10 +125,10 @@ function fitRegime(data: DataPoint[], regime: "normal" | "min" | "max", goal?: P
       while (safeDeg > 1 && !hasPointsFor(safeDeg)) safeDeg--;
 
       const samples = points.map((p) => ({ distance: p.distance, radialVelocity: p.radialVelocity, value: p.outputs[key] }));
-      if (config.isBoundaryAxis && goal) {
+      if (config.tryDegreesUpTo && goal) {
         const degrees = [safeDeg];
-        for (let d = safeDeg + 1; d <= (config.tryDegreesUpTo ?? 0) && hasPointsFor(d); d++) degrees.push(d);
-        const { model, degree } = fitPitch(samples, degrees, goal);
+        for (let d = safeDeg + 1; d <= config.tryDegreesUpTo && hasPointsFor(d); d++) degrees.push(d);
+        const { model, degree } = fitBest(key, samples, degrees, goal);
         result.models[key] = model;
         result.degrees[key] = degree;
       } else {
@@ -186,13 +189,20 @@ function usablePoints(surfaceData: SweepData): Set<string> {
   return points;
 }
 
-/** The simulator's pitch at every grid point and cell centre the robot may shoot from. */
-function usablePitches(surfaceData: SweepData, dataset: DatasetState): FitSample[] {
-  const checks = [...dataset.normal, ...dataset.min, ...dataset.max].filter((p) => p.usable)
-    .map((p) => ({ distance: p.distance, radialVelocity: p.radialVelocity, value: p.outputs.angle }));
+/**
+ * The simulator's values of an output at every grid point and cell centre the robot may shoot from. At a pivot limit
+ * only the pitch counts: the other outputs have their own polynomials there.
+ */
+function usableValues(surfaceData: SweepData, dataset: DatasetState, key: string, minAngle: number, maxAngle: number): FitSample[] {
+  const checks: FitSample[] = [];
+  const add = (distance: number, radialVelocity: number, outputs: Record<string, number>) => {
+    const isFree = outputs.angle > minAngle + REGIME_MARGIN && outputs.angle < maxAngle - REGIME_MARGIN;
+    if (isFree || key === "angle") checks.push({ distance, radialVelocity, value: outputs[key] });
+  };
+  for (const p of [...dataset.normal, ...dataset.min, ...dataset.max]) if (p.usable) add(p.distance, p.radialVelocity, p.outputs);
   const centers = surfaceData.cellCenters;
   centers?.distances.forEach((distance, i) => centers.radialVels.forEach((radialVelocity, j) => {
-    if (isShotCell(surfaceData, i, j)) checks.push({ distance, radialVelocity, value: readPoint(centers, i, j)!.angle });
+    if (isShotCell(surfaceData, i, j)) add(distance, radialVelocity, readPoint(centers, i, j)!);
   }));
   return checks;
 }
@@ -404,7 +414,7 @@ export default function SurfaceSweepView({
     return {
       normal: fitRegime(exportDataset.normal, "normal", {
         limits: [...atLimit(exportDataset.min, minAngle, "min"), ...atLimit(exportDataset.max, maxAngle, "max")],
-        checks: usablePitches(surfaceData, exportDataset),
+        checks: (key) => usableValues(surfaceData, exportDataset, key, minAngle, maxAngle),
         minAngle, maxAngle,
       }),
       min: fitRegime(exportDataset.min, "min"),
