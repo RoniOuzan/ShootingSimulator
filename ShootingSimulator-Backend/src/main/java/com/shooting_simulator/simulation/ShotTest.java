@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.function.IntToDoubleFunction;
 
 /**
  * Fires the same shot many times, each with its own random pitch and speed error, and simulates every one of
@@ -51,14 +52,19 @@ public final class ShotTest {
 
     /** Fires {@code shot} once per error. The errors may take it past the hood and flywheel limits, as in HitChance. */
     public static List<Shot> fire(TrajectorySolver solver, Trajectory shot, List<ShotError> errors) {
+        double speed = shot.getInitialShootingVelocity().getNorm();
+        return fire(solver, shot, errors, i -> speed);
+    }
+
+    /** The same, but shot i leaves with its own speed before its error: a flywheel that had not recovered yet. */
+    public static List<Shot> fire(TrajectorySolver solver, Trajectory shot, List<ShotError> errors, IntToDoubleFunction speeds) {
         PhysicalValues hardware = solver.getPhysicalValues();
         double pitch = shot.getInitialShootingVelocity().getAngle().getDegrees();
-        double speed = shot.getInitialShootingVelocity().getNorm();
 
         return Parallel.range(errors.size()).mapToObj(i -> {
             ShotError error = errors.get(i);
             Trajectory trajectory = solver.simulateTrajectory(
-                    Math.max(0, speed + error.speed() * hardware.velocityError),
+                    Math.max(0, speeds.applyAsDouble(i) + error.speed() * hardware.velocityError),
                     Rotation2d.fromDegrees(pitch + error.pitch() * hardware.angleError),
                     false, true, shot.isFlat());
             return describe(trajectory, solver.getTarget());

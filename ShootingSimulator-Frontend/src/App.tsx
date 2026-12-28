@@ -382,6 +382,7 @@ export default function App() {
                 results={shotTestResults}
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
+                mechanism={exportMechanism}
               />
             )}
             {activeTab === "calibration" && (
