@@ -13,6 +13,7 @@ import ObstacleManagingModel from "./ObstacleManagingModel";
 import Section from "./Section";
 import { gamePieceOf } from "../gamePieces";
 import GamePieces from "./GamePieces";
+import { BurstSliders, FlywheelFields } from "./RateOfFire";
 import SettingsLinkButtons from "../share/SettingsLinkButtons";
 import { Close, Edit, PanelLeft, Reset } from "./Icons";
 import { PHONE, useMediaQuery } from "../hooks/useMediaQuery";
@@ -25,6 +26,8 @@ interface Props {
   ) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  /** Then the calibration says how much of the wheel's speed a ball gets. */
+  isCalibrated: boolean;
 }
 
 const PRESETS: Record<
@@ -104,6 +107,7 @@ export default function SharedConfigSidebar({
   updateConfig,
   isCollapsed,
   onToggleCollapse,
+  isCalibrated,
 }: Props) {
   const {
     origin,
@@ -113,6 +117,7 @@ export default function SharedConfigSidebar({
     cost,
     obstacles = [],
     resolutionMode = "BALANCED",
+    rapidFire,
   } = config;
 
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -449,25 +454,6 @@ export default function SharedConfigSidebar({
                 onChange={(v) => updateConfig("hardware", { velocityError: v })}
               />
             </div>
-            <div className="field-group-label">Optimal plans for</div>
-            <div className="segmented" role="radiogroup" aria-label="Optimal plans for">
-              {[false, true].map((singleShots) => (
-                <button
-                  key={String(singleShots)}
-                  role="radio"
-                  aria-checked={hardware.singleShots === singleShots}
-                  className="segment"
-                  onClick={() => updateConfig("hardware", { singleShots })}
-                >
-                  {singleShots ? "Single shots" : "Rapid fire"}
-                </button>
-              ))}
-            </div>
-            <p className="slider-hint">
-              {hardware.singleShots
-                ? "The best chance to score with the error above, when the wheel is back at speed before every ball. Usually a higher arc."
-                : "A flatter and slower shot, so the wheel is back at speed sooner."}
-            </p>
             <div className="field-group-label">Centre's robustness probe step</div>
             <div className="card-row">
               <ControlSlider
@@ -490,6 +476,17 @@ export default function SharedConfigSidebar({
                 onChange={(v) => updateConfig("hardware", { velocityRobustness: v })}
               />
             </div>
+          </Section>
+
+          <Section id="rate" title="Rate of fire" summary={`${rapidFire.ballsPerSecond} balls a second`}>
+            <BurstSliders rapidFire={rapidFire} onChange={(changed) => updateConfig("rapidFire", changed)} />
+            <div className="field-group-label">Flywheel</div>
+            <FlywheelFields
+              rapidFire={rapidFire}
+              onChange={(changed) => updateConfig("rapidFire", changed)}
+              ballMass={aerodynamics.mass}
+              isCalibrated={isCalibrated}
+            />
           </Section>
 
           <Section id="cost" title="Shot scoring" summary={presetLabel}>

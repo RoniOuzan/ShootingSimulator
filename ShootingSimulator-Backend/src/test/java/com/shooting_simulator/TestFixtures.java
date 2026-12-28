@@ -53,7 +53,7 @@ public final class TestFixtures {
                 spinRPSPerMS,
                 shape,
                 null,   // liftCoeff: the shape's default
-                false   // singleShots
+                null    // rapidFire: every ball gets a wheel at full speed
         );
     }
 

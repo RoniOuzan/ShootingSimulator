@@ -1,3 +1,5 @@
+import type { RapidFire } from "./rapidFire";
+
 export type TargetAxis = "VERTICAL" | "HORIZONTAL";
 
 export interface Translation2d {
@@ -53,8 +55,6 @@ export interface HardwareLimits {
   velocityRobustness: number;
   angleError: number;
   velocityError: number;
-  /** Optimal plans for single shots, with the best chance to score, instead of rapid fire. Unset in older saved configs. */
-  singleShots?: boolean;
 }
 
 export interface TargetParams {
@@ -78,7 +78,16 @@ export interface SharedConfig {
   cost: CostConfig;
   obstacles: ObstacleConfig[];
   resolutionMode: ResolutionMode;
+  /** How fast it shoots, which Optimal picks its arc for. */
+  rapidFire: RapidFire;
 }
+
+/** What the solver has to know about the shooter and the projectile. */
+export const physicalValuesOf = ({ hardware, aerodynamics, rapidFire }: SharedConfig) => ({ ...hardware, ...aerodynamics, rapidFire });
+
+/** Centre doesn't look at the rate of fire, so what it solved is not out of date when that changes. */
+export const settingsFor = (simulationType: SimulationType, config: SharedConfig) =>
+  simulationType === "CENTER" ? { ...config, rapidFire: undefined } : config;
 
 export type CostPreset =
   | "ROBUST"

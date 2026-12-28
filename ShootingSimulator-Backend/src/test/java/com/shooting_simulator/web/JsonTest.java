@@ -24,7 +24,9 @@ class JsonTest {
               "target": { "center": { "x": 0, "y": 2 }, "minHitAngle": -90, "maxHitAngle": -10, "axis": "%s", "radius": 0.3 },
               "physicalValues": { "minAngle": 50, "maxAngle": 90, "minVel": 6, "maxVel": 12, "angleRobustness": 0.01,
                 "velocityRobustness": 0.002, "angleError": 0.35, "velocityError": 0.1, "mass": 0.22, "radius": 0.075,
-                "dragCoeff": 0.5, "spinRPSPerMS": 1, "shape": "BALL", "singleShots": true },
+                "dragCoeff": 0.5, "spinRPSPerMS": 1, "shape": "BALL",
+                "rapidFire": { "ballsPerSecond": 14, "balls": 5, "flywheel": { "motor": "NEO_VORTEX", "motors": 2, "gearRatio": 1.5,
+                  "wheelRadius": 0.0508, "inertia": 0.004, "supplyLimit": 40, "statorLimit": 80, "push": 0.5, "efficiency": 0.6 } } },
               "cost": { "preset": "BALANCED", "robustnessWeight": 1.0, "initialVelocityWeight": 0.05, "impactVelocityWeight": 0.1,
                 "timeOfFlightWeight": 0.5, "entryAngleWeight": 0.2, "targetImpactAngle": -50 },
               "sweepBounds": { "minDist": 2, "maxDist": 4, "distStep": 1, "minRadialVel": 0, "maxRadialVel": 1, "radialVelStep": 1 },
@@ -59,12 +61,10 @@ class JsonTest {
         assertTrue(written.length() > 100, "a real answer, not an error: " + written);
     }
 
-    /** A shot test with a burst: the only request with numbers inside an object inside an object, and an enum of its own. */
+    /** The only reply with a list of numbers for every rate of fire, and the wheel around every ball. */
     @Test
     void rapidFireIsTheSameAsWithGson() {
-        String request = REQUEST.formatted("HORIZONTAL").replaceFirst("\\{", """
-                { "rapidFire": { "ballsPerSecond": 12, "balls": 5, "flywheel": { "motor": "NEO_VORTEX", "motors": 2, "gearRatio": 1.5,
-                  "wheelRadius": 0.0508, "inertia": 0.004, "supplyLimit": 40, "statorLimit": 80, "push": 0.5, "efficiency": 0.6 } },""");
+        String request = REQUEST.formatted("HORIZONTAL").replaceFirst("\\{", "{ \"isRapid\": true,");
         DataPacket ours = Json.convert(Json.parse(request), PacketHandler.packetType("shotTest"));
         DataPacket gsons = JsonUtil.fromJson(request, PacketHandler.packetType("shotTest"));
         assertEquals(JsonUtil.toJson(gsons), JsonUtil.toJson(ours), "the request");

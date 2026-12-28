@@ -5,6 +5,9 @@ import com.shooting_simulator.simulation.obstacles.CircleObstacle;
 import com.shooting_simulator.simulation.obstacles.Obstacle;
 import com.shooting_simulator.simulation.optimal.TrajectoryOptimalChooser;
 import com.shooting_simulator.simulation.physics.TrajectorySolver;
+import com.shooting_simulator.simulation.rapidfire.Burst;
+import com.shooting_simulator.simulation.rapidfire.Flywheel;
+import com.shooting_simulator.simulation.rapidfire.Motor;
 import com.shooting_simulator.simulation.records.CostWeights;
 import com.shooting_simulator.simulation.records.PhysicalValues;
 import com.shooting_simulator.simulation.records.ShooterState;
@@ -34,6 +37,11 @@ class HitChanceTest {
     private static final CostWeights ONLY_CHANCE = new CostWeights(1, 0, 0, 0, 0, 0);
 
     private static final double PITCH_STEP = 0.1, SPEED_STEP = 0.02;
+
+    /** Last year's flywheel, which keeps up until about 15 balls a second. 0: every ball gets a wheel at full speed. */
+    private static Burst at(double ballsPerSecond) {
+        return ballsPerSecond == 0 ? null : new Burst(ballsPerSecond, 25, new Flywheel(Motor.KRAKEN_X60, 2, 1.22, 0.051, 0.0056, 60, 120, 0.5, 0.65));
+    }
 
     private record Setup(TargetConfig target, List<Obstacle> obstacles) {}
 
@@ -132,7 +140,6 @@ class HitChanceTest {
         PhysicalValues hw = defaultBall();
         hw.angleError = 0.4;
         hw.velocityError = 0.2;
-        hw.singleShots = true;
         BruteForce brute = new BruteForce(setup, distance, radialVelocity, hw);
 
         Trajectory optimal = best(SimulationType.OPTIMAL, setup, distance, radialVelocity, hw);
@@ -161,15 +168,16 @@ class HitChanceTest {
      * With the other weights too, and with errors up to the biggest the frontend allows. At a vertical target many shots
      * are equally good, so there the size of the errors counts, not only their balance.
      */
-    @ParameterizedTest(name = "{0} {1} deg {2} m/s")
-    @CsvSource({"plain, 0.35, 0.1", "plain, 0.5, 0.1", "plain, 0.35, 0.02", "plain, 0.35, 0.3", "plain, 0.01, 0.5",
-            "lip, 0.35, 0.1", "vertical, 0.35, 0.1", "vertical, 0.35, 0.3", "vertical, 0.01, 0.5"})
-    void singleShotsAreNeverBehindCenter(String name, double angleError, double velocityError) {
+    @ParameterizedTest(name = "{0} {1} deg {2} m/s, {3} balls/s")
+    @CsvSource({"plain, 0.35, 0.1, 0", "plain, 0.5, 0.1, 0", "plain, 0.35, 0.02, 0", "plain, 0.35, 0.3, 0", "plain, 0.01, 0.5, 0",
+            "lip, 0.35, 0.1, 0", "vertical, 0.35, 0.1, 0", "vertical, 0.35, 0.3, 0", "vertical, 0.01, 0.5, 0",
+            "plain, 0.35, 0.1, 12", "plain, 0.35, 0.1, 16", "plain, 0.35, 0.1, 20", "plain, 0.5, 0.05, 18", "lip, 0.35, 0.1, 16", "vertical, 0.35, 0.1, 14"})
+    void optimalIsNeverBehindCenter(String name, double angleError, double velocityError, double ballsPerSecond) {
         Setup setup = setup(name);
         PhysicalValues hw = defaultBall();
         hw.angleError = angleError;
         hw.velocityError = velocityError;
-        hw.singleShots = true;
+        hw.rapidFire = at(ballsPerSecond);
         for (double distance = 2; distance <= 6; distance += 1) {
             double[] chances = new double[2];
             for (SimulationType type : SimulationType.values()) {
@@ -182,27 +190,12 @@ class HitChanceTest {
         }
     }
 
-    /** It must work without knowing the shooter's errors: they only change the chance and tolerance it reports. */
-    @Test
-    void theRapidFireShotDoesNotDependOnTheExpectedErrors() {
-        PhysicalValues precise = defaultBall(), sloppy = defaultBall();
-        precise.angleError = 0.05;
-        sloppy.angleError = 0.5;
-        sloppy.velocityError = 0.2;
-        Trajectory a = best(SimulationType.OPTIMAL, setup("plain"), 5, 0, precise);
-        Trajectory b = best(SimulationType.OPTIMAL, setup("plain"), 5, 0, sloppy);
-        assertEquals(a.getInitialShootingVelocity().getAngle().getDegrees(), b.getInitialShootingVelocity().getAngle().getDegrees(), 1e-9);
-        assertEquals(a.getInitialShootingVelocity().getNorm(), b.getInitialShootingVelocity().getNorm(), 1e-9);
-        assertTrue(a.getHitChance() > b.getHitChance());
-    }
-
     @Test
     void moreErrorInPitchShootsFlatter() {
         double previous = 90;
         for (double angleError : new double[]{0.2, 0.5, 1, 1.5}) {
             PhysicalValues hw = defaultBall();
             hw.minAngle = 30;
-            hw.singleShots = true;
             hw.angleError = angleError;
             double pitch = best(SimulationType.OPTIMAL, setup("plain"), 5, 0, hw).getInitialShootingVelocity().getAngle().getDegrees();
             assertTrue(pitch < previous - 0.5, angleError + " deg: " + pitch + " after " + previous);
@@ -210,25 +203,42 @@ class HitChanceTest {
         }
     }
 
-    /** What rapid fire is for: every ball takes less from the wheel. */
+    /** A slower ball takes less from the wheel, and a flatter shot needs less speed. */
     @ParameterizedTest(name = "d={0}")
-    @CsvSource({"2", "4", "6"})
-    void rapidFireShootsFlatterAndSlower(double distance) {
-        PhysicalValues single = defaultBall();
-        single.singleShots = true;
-        Translation2d rapidShot = best(SimulationType.OPTIMAL, setup("plain"), distance, 0, defaultBall()).getInitialShootingVelocity();
-        Translation2d singleShot = best(SimulationType.OPTIMAL, setup("plain"), distance, 0, single).getInitialShootingVelocity();
-        assertTrue(rapidShot.getAngle().getDegrees() < singleShot.getAngle().getDegrees() - 2, rapidShot + " and " + singleShot);
-        assertTrue(rapidShot.getNorm() < singleShot.getNorm() - 0.2, rapidShot + " and " + singleShot);
+    @CsvSource({"3", "4", "5"})
+    void fasterFireShootsFlatterAndSlower(double distance) {
+        Translation2d previous = null;
+        for (double rate : new double[]{0, 14, 18, 22}) {
+            PhysicalValues hw = defaultBall();
+            hw.rapidFire = at(rate);
+            Translation2d shot = best(SimulationType.OPTIMAL, setup("plain"), distance, 0, hw).getInitialShootingVelocity();
+            if (previous != null) {
+                assertTrue(shot.getAngle().getDegrees() < previous.getAngle().getDegrees() - 0.2, rate + " balls/s: " + shot + " after " + previous);
+                assertTrue(shot.getNorm() < previous.getNorm(), rate + " balls/s: " + shot + " after " + previous);
+            }
+            previous = shot;
+        }
+    }
+
+    /** Slow enough for the wheel, and a burst is the same as single shots. */
+    @Test
+    void slowFireIsLikeSingleShots() {
+        PhysicalValues slow = defaultBall();
+        slow.rapidFire = at(2);
+        Trajectory expected = best(SimulationType.OPTIMAL, setup("plain"), 5, 0, defaultBall()), actual = best(SimulationType.OPTIMAL, setup("plain"), 5, 0, slow);
+        assertEquals(expected.getInitialShootingVelocity().getAngle().getDegrees(), actual.getInitialShootingVelocity().getAngle().getDegrees(), 0.02);
+        assertEquals(expected.getHitChance(), actual.getHitChance(), 1e-5);
     }
 
     /**
      * FRC 4414's shooting app, read off a screenshot: 5 m away, a 1.83 m high target 92 cm wide with a post in
-     * front of it, picks 56.1 degrees at 8.32 m/s. Their drag is unknown, so this can only come close.
+     * front of it, picks 56.1 degrees at 8.32 m/s. Their drag and rate of fire are unknown, so this can only come close:
+     * it does for a shooter as fast as the best of 2026.
      */
     @Test
     void picksAboutTheSameShotAs4414() {
-        PhysicalValues hw = new PhysicalValues(36, 73, 5, 11, 0.002, 0.01, 0.35, 0.1, 0.22, 0.075, 0, 0.4, 0, "BALL", null, false);
+        PhysicalValues hw = new PhysicalValues(36, 73, 5, 11, 0.002, 0.01, 0.35, 0.1, 0.22, 0.075, 0, 0.4, 0, "BALL", null, null);
+        hw.rapidFire = at(18);
         Setup setup = new Setup(new TargetConfig(new Translation2d(0, 1.83), 0.46, TargetAxis.HORIZONTAL, -90, 0),
                 List.of(new CircleObstacle("post", "post", new Translation2d(-0.6, 1.9), 0.05)));
         Translation2d shot = SimulationType.OPTIMAL.create(new ShooterState(new Translation2d(-5, 0.58), 0), setup.target, hw,
@@ -238,17 +248,16 @@ class HitChanceTest {
     }
 
     /** Every shot on the edge of the ellipse must score, and a slightly bigger one must have a shot that misses. */
-    @ParameterizedTest(name = "{0} d={1} single={2}")
-    @CsvSource({"plain, 3, false", "plain, 6, false", "lip, 3, false", "steep, 4, false", "vertical, 4, false",
-            "plain, 3, true", "lip, 3, true"})
-    void theErrorRoomIsTheBiggestEllipseThatScores(String name, double distance, boolean singleShots) {
+    @ParameterizedTest(name = "{0} d={1} {2} deg")
+    @CsvSource({"plain, 3, 1", "plain, 6, 1", "lip, 3, 1", "steep, 4, 1", "vertical, 4, 1", "plain, 3, 0.35", "lip, 3, 0.35"})
+    void theErrorRoomIsTheBiggestEllipseThatScores(String name, double distance, double angleError) {
         Setup setup = setup(name);
         PhysicalValues hw = defaultBall();
-        hw.singleShots = singleShots;
+        hw.angleError = angleError;
         TrajectoryOptimalChooser chooser = new TrajectoryOptimalChooser(shooterAt(distance, 0), setup.target, hw, ONLY_CHANCE, setup.obstacles, OptimalResolution.FAST);
         Trajectory shot = chooser.getBestTrajectory();
         TrajectoryOptimalChooser.ErrorRoom room = chooser.getErrorRoom();
-        assertEquals(singleShots ? hw.angleError / hw.velocityError : 10, room.pitch() / room.speed(), 1e-9);
+        assertEquals(hw.angleError / hw.velocityError, room.pitch() / room.speed(), 1e-9);
         assertTrue(room.speed() > 0.05, "room " + room.speed());
         TrajectorySolver solver = new TrajectorySolver(shooterAt(distance, 0), setup.target, hw, setup.obstacles, OptimalResolution.FAST);
         assertEquals(0, missesAround(solver, shot, room, 0.97));
@@ -269,11 +278,11 @@ class HitChanceTest {
     }
 
     /** The exported polynomials are fitted to these shots, so they may not jump from one distance to the next. */
-    @ParameterizedTest(name = "single={0}")
-    @CsvSource({"false", "true"})
-    void theBestShotChangesSmoothlyWithDistance(boolean singleShots) {
+    @ParameterizedTest(name = "{0} balls/s")
+    @CsvSource({"0", "12", "16", "20"})
+    void theBestShotChangesSmoothlyWithDistance(double ballsPerSecond) {
         PhysicalValues hw = defaultBall();
-        hw.singleShots = singleShots;
+        hw.rapidFire = at(ballsPerSecond);
         double previousPitch = Double.NaN, previousSpeed = Double.NaN;
         double pitchStep = Double.NaN, speedStep = Double.NaN;
         for (double distance = 2; distance <= 6; distance += 0.2) {
@@ -294,19 +303,18 @@ class HitChanceTest {
     }
 
     /** At a vertical target many very different shots are equally good, so it must stay with one kind. */
-    @ParameterizedTest(name = "radial velocity {0} single={1}")
-    @CsvSource({"-2, false", "-1, false", "0, false", "-2, true", "-1, true", "0, true"})
-    void theBestShotAtAVerticalTargetDoesNotJump(double radialVelocity, boolean singleShots) {
+    @ParameterizedTest(name = "radial velocity {0}, {1} balls/s")
+    @CsvSource({"-2, 0", "-1, 0", "0, 0", "-3, 12", "-2, 12", "-1, 12", "0, 12", "0, 16"})
+    void theBestShotAtAVerticalTargetDoesNotJump(double radialVelocity, double ballsPerSecond) {
         Setup setup = new Setup(new TargetConfig(new Translation2d(0, TARGET_HEIGHT), TARGET_RADIUS, TargetAxis.VERTICAL, -60, 60), List.of());
         PhysicalValues hw = defaultBall();
         hw.minAngle = 20;
         hw.maxAngle = 80;
-        hw.singleShots = singleShots;
+        hw.rapidFire = at(ballsPerSecond);
         double previous = Double.NaN;
-        for (double distance = 2; distance <= 6; distance += 0.25) {
+        for (double distance = 1.6; distance <= 6; distance += 0.2) {
             double speed = best(SimulationType.OPTIMAL, setup, distance, radialVelocity, hw).getInitialShootingVelocity().getNorm();
-            // Farther away a faster and flatter single shot has the most room, so its speed climbs more
-            if (!Double.isNaN(previous)) assertEquals(previous, speed, singleShots ? 0.75 : 0.6, "speed at " + distance);
+            if (!Double.isNaN(previous)) assertEquals(previous, speed, 0.6, "speed at " + distance);
             previous = speed;
         }
     }
@@ -339,7 +347,7 @@ class HitChanceTest {
     }
 
     private static PhysicalValues ring(double maxVel) {
-        return new PhysicalValues(50, 90, 6, maxVel, 0.002, 0.01, 0.35, 0.1, 0.235, 0.178, 0.127, 0.5, 1, "RING", null, false);
+        return new PhysicalValues(50, 90, 6, maxVel, 0.002, 0.01, 1, 0.1, 0.235, 0.178, 0.127, 0.5, 1, "RING", null, null);
     }
 
     private static TrajectorySolver ringSolver(double distance, double maxVel) {

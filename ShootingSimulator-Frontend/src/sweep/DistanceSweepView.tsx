@@ -3,7 +3,7 @@ import ControlSlider from "../components/ControlSlider";
 import ProgressOverlay from "../components/ProgressOverlay";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useScrollToProgress } from "../hooks/useScrollToResult";
-import type { SharedConfig, SimulationType } from "../types";
+import { physicalValuesOf, settingsFor, type SharedConfig, type SimulationType } from "../types";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
 import { Play } from "../components/Icons";
 import StaleNote from "../components/StaleNote";
@@ -38,7 +38,7 @@ export default function DistanceSweepView({
 
   const [resultRef, scrollToProgress] = useScrollToProgress();
   const sweepBounds = { minDist, maxDist, distStep };
-  const settings = JSON.stringify({ ...sharedConfig, simulationType, sweepBounds });
+  const settings = JSON.stringify({ ...settingsFor(simulationType, sharedConfig), simulationType, sweepBounds });
   const isStale = sweepData?.settings != null && sweepData.settings !== settings;
 
   const handleCalculate = () => {
@@ -51,10 +51,7 @@ export default function DistanceSweepView({
         ...sharedConfig,
         sweepBounds,
         settings,
-        physicalValues: {
-          ...sharedConfig.hardware,
-          ...sharedConfig.aerodynamics,
-        },
+        physicalValues: physicalValuesOf(sharedConfig),
       },
     };
 

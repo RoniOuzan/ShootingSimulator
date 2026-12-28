@@ -30,9 +30,10 @@ import java.util.TreeMap;
  * best {@link HitChance} for errors of that shape: the same shot when the errors are small, and smooth from one
  * distance to the next.
  * <p>
- * For single shots those are the expected mechanism errors, so no shot has a better chance to score. For rapid fire
- * they are fixed, with more pitch error than most shooters have. That gives a flatter and slower shot, whose balls take
- * less from the wheel, so it is back at speed sooner. In a fast burst that decides more than anything else.
+ * Those are the expected mechanism errors, and the balls are fired as fast as the shooter fires
+ * ({@link HitChance#missChanceInBurst}), so no pitch has a better chance to score. A flywheel that can't keep up makes
+ * the shot flatter: a slower ball takes less from it. The speed stays the best one for a wheel that is ready. Asking for
+ * a little more, to make up for the balls that leave slower, hardly helps as long as the wheel keeps up.
  * <p>
  * At every pitch it takes the speed with the best chance, then picks the pitch with the lowest cost. The other
  * weights (speed, flight time, entry angle) decide between shots with about as much room.
@@ -48,10 +49,10 @@ public class TrajectoryOptimalChooser extends Chooser {
     private static final double SCALE_MISS_CHANCE = 50;
     /**
      * Shots that are almost certain all have a miss chance near zero, but not the same room for error. The logarithm
-     * of the miss chance still tells them apart, so it is added with this weight. It hardly matters once more than 1% miss.
+     * of the miss chance still tells them apart, so it is added with this weight, down to {@link HitChance#CERTAIN}.
+     * It hardly matters once more than 1% miss.
      */
     private static final double SCALE_ROOM = 0.1;
-    private static final double LOWEST_MISS_CHANCE = 1e-14; // about as exact as the miss chance is
 
     /**
      * Always added per m/s of exit speed, whatever the weights. At a vertical target, shots 10 degrees apart can have
@@ -62,10 +63,16 @@ public class TrajectoryOptimalChooser extends Chooser {
     private static final double SCALE_VELOCITY = 0.1;
     private static final double SCALE_TIME = 1.0;
     private static final double SCALE_ANGLE = 0.01;
+    /**
+     * An entry angle this many degrees off costs what it says; closer costs less than its share and further more. With
+     * the same cost for every degree, the shot stays on exactly the preferred angle over a stretch of distances and then
+     * lets go, a step that the exported polynomials can't follow.
+     */
+    private static final double FULL_ANGLE_COST = 20;
 
     /**
-     * The errors rapid fire plans for: degrees and m/s. Smaller expected errors are scaled up to one of these too. With
-     * tiny ones every shot is certain, and what is left to tell them apart is rounding.
+     * Expected errors smaller than both of these (degrees and m/s) are scaled up until one is reached. With tiny ones
+     * every shot is certain, and what is left to tell them apart is rounding.
      */
     private static final double PITCH_ERROR = 1, SPEED_ERROR = 0.1;
 
@@ -94,12 +101,9 @@ public class TrajectoryOptimalChooser extends Chooser {
         super(target, physicalValues, costWeights, obstacles, resolution);
 
         this.centerBuilder = new TrajectorySolver(state, target, physicalValues, obstacles, resolution);
-        double pitchError = PITCH_ERROR, speedError = SPEED_ERROR;
-        if (physicalValues.singleShots) {
-            double scale = Math.max(1, Math.min(PITCH_ERROR / physicalValues.angleError, SPEED_ERROR / physicalValues.velocityError));
-            pitchError = physicalValues.angleError * scale;
-            speedError = physicalValues.velocityError * scale;
-        }
+        double scale = Math.max(1, Math.min(PITCH_ERROR / physicalValues.angleError, SPEED_ERROR / physicalValues.velocityError));
+        double pitchError = physicalValues.angleError * scale;
+        double speedError = physicalValues.velocityError * scale;
         this.pitchPerSpeed = pitchError / speedError;
         this.flatChance = new HitChance(this.centerBuilder, true, pitchError, speedError);
         this.lobChance = new HitChance(this.centerBuilder, false, pitchError, speedError);
@@ -188,14 +192,14 @@ public class TrajectoryOptimalChooser extends Chooser {
     protected double getCostAtAngle(double angle, boolean isFlat) {
         Trajectory shot = bestShotAt(angle, isFlat);
         return shot == null ? MISS_TARGET_COST
-                : getCost(shot, chance(isFlat).missChance(angle, shot.getInitialShootingVelocity().getNorm()));
+                : getCost(shot, chance(isFlat).missChanceInBurst(angle, shot.getInitialShootingVelocity().getNorm()));
     }
 
     private double getCost(Trajectory shot, double missChance) {
         Sample hit = shot.getHitSample();
-        double entryAngleError = Math.abs(hit.getVelocity().getAngle().getDegrees() - this.costWeights.targetImpactAngle());
+        double entryAngleError = Math.pow(hit.getVelocity().getAngle().getDegrees() - this.costWeights.targetImpactAngle(), 2) / FULL_ANGLE_COST;
 
-        double robustness = missChance * SCALE_MISS_CHANCE + SCALE_ROOM * Math.log(1 + missChance / LOWEST_MISS_CHANCE);
+        double robustness = missChance * SCALE_MISS_CHANCE + SCALE_ROOM * Math.log(1 + missChance / HitChance.CERTAIN);
 
         return robustness * this.costWeights.robustnessWeight()
                 + shot.getInitialShootingVelocity().getNorm() * PREFER_SLOWER
@@ -230,7 +234,7 @@ public class TrajectoryOptimalChooser extends Chooser {
         TreeMap<Double, PitchScore> scores = new TreeMap<>();
         forEverySweepShot((angle, shot) -> {
             double speed = shot.getInitialShootingVelocity().getNorm();
-            double missChance = chance(shot.isFlat()).missChance(angle, speed);
+            double missChance = chance(shot.isFlat()).missChanceInBurst(angle, speed);
             // A pitch can score both on the way up and on the way down: keep the better one
             scores.merge(angle, new PitchScore(angle, speed, errorRoom(shot), getCost(shot, missChance)),
                     (a, b) -> a.cost() <= b.cost() ? a : b);

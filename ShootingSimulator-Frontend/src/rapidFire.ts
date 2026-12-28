@@ -1,4 +1,4 @@
-import type { ExportMechanism } from "../surface/mechanismExport";
+import type { ExportMechanism } from "./surface/mechanismExport";
 
 /** The names of the backend's Motor. */
 export const MOTORS = [

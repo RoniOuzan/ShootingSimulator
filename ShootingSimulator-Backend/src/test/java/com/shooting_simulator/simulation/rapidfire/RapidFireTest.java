@@ -6,6 +6,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
@@ -103,19 +104,62 @@ class RapidFireTest {
             assertEquals(8, shot.before(), 1e-9);
             assertTrue(shot.after() < 8);
         }
-        assertEquals(0.75, rapidFire.hitChance(20, slowEnough, speed -> speed > 7.999 ? 0.25 : 1), 1e-9);
+        assertEquals(0.25, rapidFire.missChance(20, slowEnough, speed -> speed > 7.999 ? 0.25 : 1), 1e-9);
     }
 
     @Test
     void fasterFireNeverLeavesTheWheelMoreSpeed() {
         RapidFire rapidFire = new RapidFire(wheel(Motor.NEO, 0.004, 40, 60), BALL, 9);
-        double previous = 1;
+        double previous = 0;
         for (int rate = 1; rate <= 30; rate++) {
-            double chance = rapidFire.hitChance(25, rate, speed -> 1 - speed / 9);
-            assertTrue(chance <= previous + 1e-12, rate + " balls/s");
-            previous = chance;
+            double lost = rapidFire.missChance(25, rate, speed -> 1 - speed / 9);
+            assertTrue(lost >= previous - 1e-12, rate + " balls/s");
+            previous = lost;
         }
-        assertTrue(previous < 0.95, "at 30 balls/s two NEOs must fall behind: " + previous);
+        assertTrue(previous > 0.05, "at 30 balls/s two NEOs must fall behind: " + previous);
+    }
+
+    /** The shares are calculated, not fired: they must be what many random bursts come to. */
+    @ParameterizedTest(name = "{0} balls/s")
+    @CsvSource({"5", "12", "18", "26"})
+    void theSharesOfSpeedAreThoseOfManyRandomBursts(double rate) {
+        RapidFire rapidFire = new RapidFire(lastYears(), BALL, 9);
+        double[] shares = rapidFire.speedShares(25, rate);
+        assertEquals(1, Arrays.stream(shares).sum(), 1e-9);
+
+        int bursts = 4000;
+        Random random = new Random(7);
+        double fired = 0, firedSquared = 0, slow = 0;
+        for (int i = 0; i < bursts; i++) {
+            for (WheelShot shot : rapidFire.burst(RapidFire.fireTimes(25, rate, random))) {
+                fired += shot.before() / (25 * bursts);
+                firedSquared += shot.before() * shot.before() / (25 * bursts);
+                if (shot.before() < 8.9) slow += 1.0 / (25 * bursts);
+            }
+        }
+        double mean = 1 - rapidFire.missChance(25, rate, speed -> 1 - speed);
+        assertEquals(fired, mean, 0.005, "average speed");
+        double spread = Math.sqrt(Math.max(0, 1 - rapidFire.missChance(25, rate, speed -> 1 - speed * speed) - mean * mean));
+        assertEquals(Math.sqrt(Math.max(0, firedSquared - fired * fired)), spread, 0.01, "spread of the speeds");
+        assertEquals(slow, rapidFire.missChance(25, rate, speed -> speed < 8.9 ? 1 : 0), 0.01, "balls slower than 8.9 m/s");
+    }
+
+    /** Kept for speeds 0.1 m/s apart, and as good as calculated in between. */
+    @Test
+    void theKeptSharesAreAsGoodAsCalculatedOnes() {
+        for (double rate : new double[]{12, 20}) {
+            BurstSpeeds kept = BurstSpeeds.of(new Burst(rate, 25, lastYears()), BALL);
+            assertSame(kept, BurstSpeeds.of(new Burst(rate, 25, lastYears()), BALL), "the same burst is not calculated again");
+            for (double speed = 7.03; speed < 11; speed += 0.17) {
+                double[] expected = new RapidFire(lastYears(), BALL, speed).speedShares(25, rate), actual = kept.shares(speed);
+                double upToHere = 0, expectedUpToHere = 0;
+                for (int i = 0; i < expected.length; i++) {
+                    upToHere += actual[i];
+                    expectedUpToHere += expected[i];
+                    assertEquals(expectedUpToHere, upToHere, 0.004, rate + " balls/s, " + speed + " m/s, up to step " + i);
+                }
+            }
+        }
     }
 
     @Test
@@ -125,5 +169,6 @@ class RapidFireTest {
         assertTrue(top < 8, "this gearing must be too slow: " + top);
         assertEquals(0.98 * top, new RapidFire(slow, BALL, 8).setpoint(), 1e-9);
         assertTrue(Double.isFinite(new RapidFire(slow, BALL, 8).recoveryTime()));
+        assertEquals(0.98 * top, BurstSpeeds.of(new Burst(5, 25, slow), BALL).setpoint(8), 1e-9);
     }
 }

@@ -1,3 +1,4 @@
+import { DEFAULT_RAPID_FIRE } from "./rapidFire";
 import type { SharedConfig } from "./types";
 
 export const DEFAULT_CONFIG: SharedConfig = {
@@ -28,7 +29,6 @@ export const DEFAULT_CONFIG: SharedConfig = {
     velocityRobustness: 0.002,
     angleError: 0.35,
     velocityError: 0.1,
-    singleShots: false,
   },
   cost: {
     preset: "BALANCED",
@@ -41,4 +41,5 @@ export const DEFAULT_CONFIG: SharedConfig = {
   },
   obstacles: [],
   resolutionMode: "BALANCED",
+  rapidFire: DEFAULT_RAPID_FIRE,
 };

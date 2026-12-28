@@ -70,7 +70,7 @@ export default function TrajectorySidebar({
                 </span>
               </div>
               {bestTrajectory.hitChance != null && (
-                <div className="stat chance" title="How often this shot goes in if pitch and velocity are each off by the expected mechanism error (one standard deviation)">
+                <div className="stat chance" title="How often this shot goes in if pitch and velocity are each off by the expected mechanism error (one standard deviation), and the balls come as fast as the rate of fire in Settings">
                   <span className="stat-label">Chance to score</span>
                   <span className="stat-value">
                     {formatChance(bestTrajectory.hitChance)}

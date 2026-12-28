@@ -10,7 +10,7 @@ import {
   type ModeShots,
   type ShotSettings,
 } from "./shotTest";
-import type { WheelResult } from "./rapidFire";
+import type { WheelResult } from "../rapidFire";
 
 interface Props {
   mode: ModeShots;
