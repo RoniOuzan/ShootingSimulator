@@ -8,6 +8,8 @@ import com.shooting_simulator.simulation.calibration.Calibrator.Status;
 import com.shooting_simulator.simulation.records.PhysicalValues;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -165,6 +167,82 @@ class CalibratorTest {
             assertEquals(truth.lift(), result.lift().value(), 0.7, "seed " + seed + " " + result.lift());
             assertTrue(result.rms() < 0.08, "seed " + seed + " rms " + result.rms());
         }
+    }
+
+    /** Balls that differ by a known pitch and speed error, all fired with the same few settings. Hood 40 is a pitch of 50. */
+    private static List<CalibrationShot> repeat(double pitchError, double speedError, long seed, int shotsEach, double... hoods) {
+        Random random = new Random(seed);
+        Calibrator oracle = new Calibrator(SHOOTER_HEIGHT, FLOOR, PLAIN.projectile(), HOOD, List.of(new CalibrationShot(1, 0, 20, 10, 0)));
+        PhysicalValues flight = oracle.flight(PLAIN.drag(), PLAIN.lift());
+        List<CalibrationShot> shots = new ArrayList<>();
+        for (double hood : hoods) {
+            for (int i = 0; i < shotsEach; i++) {
+                double wheel = 8 / PLAIN.eta(hood, 12) * (1 + 0.005 * random.nextGaussian()); // which the robot measures
+                double exit = wheel * PLAIN.eta(hood, 12) * (1 + random.nextGaussian() * speedError / PhysicalValues.ERROR_SPEED);
+                double mark = Math.round(random.nextDouble() * 3) + 2; // it doesn't matter where the landing is measured from
+                double landed = oracle.landing(new CalibrationShot(mark, 0, hood + pitchError * random.nextGaussian(), wheel, 0), exit, flight);
+                shots.add(new CalibrationShot(mark, 0, hood, wheel, landed + 0.02 * random.nextGaussian()));
+            }
+        }
+        return shots;
+    }
+
+    private static final double FLOOR = 0.075;
+
+    private static ShooterErrors errorsOf(List<CalibrationShot> shots) {
+        return new Calibrator(SHOOTER_HEIGHT, FLOOR, PLAIN.projectile(), HOOD, shots).calibrate(false, false).errors();
+    }
+
+    @ParameterizedTest(name = "{0} deg {1} m/s")
+    @CsvSource({"0.35, 0.1", "0.7, 0.1", "0.35, 0.2", "0.7, 0.05"})
+    void theSpreadOfRepeatedShotsShowsBothErrors(double pitchError, double speedError) {
+        int seeds = 60, pitchInRange = 0, speedInRange = 0;
+        List<Double> pitches = new ArrayList<>(), speeds = new ArrayList<>();
+        for (int seed = 0; seed < seeds; seed++) {
+            ShooterErrors errors = errorsOf(repeat(pitchError, speedError, seed, 20, 40, 15));
+            assertTrue(errors.shots() >= 39, "normal shots count: " + errors.shots());
+            pitches.add(errors.pitch().value());
+            speeds.add(errors.speed().value());
+            if (errors.pitch().low() - 0.005 <= pitchError && pitchError <= errors.pitch().high() + 0.005) pitchInRange++;
+            if (errors.speed().low() - 0.003 <= speedError && speedError <= errors.speed().high() + 0.003) speedInRange++;
+        }
+        pitches.sort(null);
+        speeds.sort(null);
+        assertEquals(pitchError, pitches.get(seeds / 2), 0.06, "pitch error, the middle of many tries");
+        assertEquals(speedError, speeds.get(seeds / 2), 0.012, "speed error, the middle of many tries");
+        // 8 out of 10, give or take what 60 tries can tell
+        assertTrue(pitchInRange >= 0.68 * seeds, "pitch in its range only " + pitchInRange + " times of " + seeds);
+        assertTrue(speedInRange >= 0.68 * seeds, "speed in its range only " + speedInRange + " times of " + seeds);
+    }
+
+    /** Near 45 degrees the pitch hardly moves the landing, so that is all it can tell. */
+    @Test
+    void oneFlatSettingShowsOnlyTheSpeedError() {
+        int known = 0;
+        for (int seed = 0; seed < 20; seed++) {
+            ShooterErrors errors = errorsOf(repeat(0.35, 0.1, seed, 25, 42));
+            assertFalse(errors.pitch().isKnown(), "pitch " + errors.pitch());
+            if (errors.speed().isKnown()) known++;
+        }
+        assertTrue(known >= 18, "speed known only " + known + " times of 20");
+    }
+
+    @Test
+    void oneJammedBallDoesNotCount() {
+        List<CalibrationShot> shots = repeat(0.35, 0.1, 3, 20, 40, 15);
+        ShooterErrors clean = errorsOf(shots);
+        CalibrationShot jammed = shots.get(7);
+        shots.set(7, new CalibrationShot(jammed.distance(), 0, jammed.hood(), jammed.wheelSpeed(), jammed.miss() - 1.5));
+        ShooterErrors withJam = errorsOf(shots);
+        assertEquals(39, withJam.shots());
+        assertEquals(clean.speed().value(), withJam.speed().value(), 0.015);
+        assertEquals(clean.pitch().value(), withJam.pitch().value(), 0.1);
+    }
+
+    @Test
+    void shotsThatAreAllDifferentShowNoErrors() {
+        assertNull(errorsOf(repeat(0.35, 0.1, 1, 1, 15, 20, 25, 30, 35, 40)));
+        assertNull(errorsOf(repeat(0.35, 0.1, 1, 3, 40, 15)), "6 shots are too few");
     }
 
     @Test

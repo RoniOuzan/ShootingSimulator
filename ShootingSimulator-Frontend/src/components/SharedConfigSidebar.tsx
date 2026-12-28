@@ -439,7 +439,7 @@ export default function SharedConfigSidebar({
                 label="Pitch"
                 value={hardware.angleError}
                 min={0.01}
-                max={0.5}
+                max={1.5}
                 step={0.01}
                 unit="°"
                 onChange={(v) => updateConfig("hardware", { angleError: v })}
@@ -454,7 +454,7 @@ export default function SharedConfigSidebar({
                 onChange={(v) => updateConfig("hardware", { velocityError: v })}
               />
             </div>
-            <p className="slider-hint">The velocity error is for a shot of 8 m/s, and grows with the speed.</p>
+            <p className="slider-hint">The velocity error is for a shot of 8 m/s, and grows with the speed. The Calibration tab can measure both.</p>
             <div className="field-group-label">Centre's robustness probe step</div>
             <div className="card-row">
               <ControlSlider

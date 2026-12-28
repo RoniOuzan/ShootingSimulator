@@ -8,6 +8,7 @@ import type { ExportMechanism } from "../surface/mechanismExport";
 import RecoveryCard from "./RecoveryCard";
 import ShotTable from "./ShotTable";
 import CalibrationResults from "./CalibrationResults";
+import ErrorsCard from "./ErrorsCard";
 import {
   EXAMPLE_MECHANISM,
   MECHANISM_PRESETS,
@@ -126,6 +127,10 @@ export default function CalibrationView({
               soon the wheel is back at speed. They don't need a landing.
             </li>
             <li>
+              <b>To see how exact it shoots:</b> 20 shots with one setting at a pitch near 50° and 20 with one as steep as
+              you can, standing still. How far apart they land shows the pitch and velocity error.
+            </li>
+            <li>
               <b>Put a mark on the floor</b> at a known distance from the shooter, under the target or on its own.
               Film each shot from the side so you can see where it crossed the target's height, or measure where
               it first touches the floor (then choose “Floor” as where you measured).
@@ -176,7 +181,9 @@ export default function CalibrationView({
               currentMechanism={mechanism}
               exportMechanism={exportMechanism}
               onUseInExport={onUseInExport}
-            />
+            >
+              <ErrorsCard errors={result.errors} hardware={sharedConfig.hardware} onUse={(values) => updateConfig("hardware", values)} />
+            </CalibrationResults>
           ) : (
             !problem && !reply?.error && (
               <div className="empty-state boxed calib-empty">

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 import { CHART, axisProps, legendStyle } from "../components/chartTheme";
 import { ChartTooltip } from "../components/ChartParts";
@@ -15,6 +16,8 @@ interface Props {
   /** The calibration the robot export uses now (null: not calibrated). */
   exportMechanism: ExportMechanism | null;
   onUseInExport: (mechanism: ExportMechanism) => void;
+  /** Comes right after the summary. */
+  children?: ReactNode;
 }
 
 const round = (v: number, digits: number) => Number(v.toFixed(digits));
@@ -65,7 +68,7 @@ function FlightStat({ label, d, current, digits }: { label: string; d: Determina
 }
 
 export default function CalibrationResults({
-  result, shots, aerodynamics, onApply, currentMechanism, exportMechanism, onUseInExport,
+  result, shots, aerodynamics, onApply, currentMechanism, exportMechanism, onUseInExport, children,
 }: Props) {
   const standing = result.shots.flatMap((s, i) => (s.eta != null && shots[i] && isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
   const driving = result.shots.flatMap((s, i) => (s.eta != null && shots[i] && !isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
@@ -154,7 +157,7 @@ export default function CalibrationResults({
               {(result.rms * 100).toFixed(1)}
               <small>cm</small>
             </span>
-            <span className="hint">about your measuring error is as good as it gets</span>
+            <span className="hint">your measuring error, and how much the balls differ</span>
           </div>
         </div>
 
@@ -175,6 +178,8 @@ export default function CalibrationResults({
           <b style={{ color: speedTone }}>Wheel speed check.</b> {speed.message}
         </p>
       </section>
+
+      {children}
 
       <section className="view-panel calib-chart">
         <header className="panel-header">
