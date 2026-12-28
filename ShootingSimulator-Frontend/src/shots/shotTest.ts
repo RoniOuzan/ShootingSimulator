@@ -1,4 +1,9 @@
+import { CHART } from "../components/chartTheme";
 import type { SharedConfig, SimulationType } from "../types";
+import type { RapidFire, WheelResult } from "./rapidFire";
+
+export const MODE_NAMES: Record<SimulationType, string> = { CENTER: "Centre", OPTIMAL: "Optimal" };
+export const MODE_COLORS: Record<SimulationType, string> = { CENTER: CHART.blue, OPTIMAL: CHART.accent };
 
 export interface FiredShot {
   scored: boolean;
@@ -19,6 +24,8 @@ export interface ModeShots {
   hitChance?: number;
   missed: number;
   shots: FiredShot[];
+  /** Only of rapid fire. */
+  wheel?: WheelResult;
 }
 
 export interface ShotTestReply {
@@ -34,15 +41,16 @@ export interface ShotTestResults extends ShotTestReply {
 }
 
 /** What the shots are fired with. Sent along and sent back, so a result is drawn with its own settings. */
-export type ShotSettings = SharedConfig & { initialX: number };
+export type ShotSettings = SharedConfig & { initialX: number; rapidFire?: RapidFire };
 
 // The first shots go one at a time so you can follow them, the rest in a stream
 const SLOW_SHOTS = 8;
 const SLOW_INTERVAL = 0.45;
 const STREAM_SECONDS = 18;
 
-/** Seconds after the start that shot i is fired. */
-export function fireTime(i: number, count: number): number {
+/** Seconds after the start that shot i is fired. Rapid fire is shown as fast as it is. */
+export function fireTime(mode: ModeShots, i: number, count: number): number {
+  if (mode.wheel) return mode.wheel.balls[i].time;
   if (i < SLOW_SHOTS) return i * SLOW_INTERVAL;
   const interval = Math.min(SLOW_INTERVAL / 3, STREAM_SECONDS / count);
   return SLOW_SHOTS * SLOW_INTERVAL + (i - SLOW_SHOTS) * interval;
@@ -53,7 +61,7 @@ export function animationLength(results: ShotTestReply): number {
   let length = 0;
   for (const mode of results.modes) {
     mode.shots.forEach((shot, i) => {
-      length = Math.max(length, fireTime(i, results.shotCount) + shot.endTime);
+      length = Math.max(length, fireTime(mode, i, results.shotCount) + shot.endTime);
     });
   }
   // A little more, so that rounding can't leave the last ball in the air

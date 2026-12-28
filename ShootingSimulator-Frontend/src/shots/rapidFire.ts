@@ -1,0 +1,91 @@
+import type { ExportMechanism } from "../surface/mechanismExport";
+
+/** The names of the backend's Motor. */
+export const MOTORS = [
+  { value: "KRAKEN_X60", label: "Kraken X60" },
+  { value: "KRAKEN_X44", label: "Kraken X44" },
+  { value: "FALCON_500", label: "Falcon 500" },
+  { value: "NEO_VORTEX", label: "NEO Vortex" },
+  { value: "NEO", label: "NEO" },
+  { value: "MINION", label: "Minion" },
+] as const;
+
+export interface Flywheel {
+  motor: (typeof MOTORS)[number]["value"];
+  motors: number;
+  /** Motor turns for one turn of the wheel. */
+  gearRatio: number;
+  wheelRadius: number;
+  /** Of everything that turns, seen at the wheel, in kg·m². */
+  inertia: number;
+  supplyLimit: number;
+  statorLimit: number;
+  /** The share of what the motors may use that the controller really uses to get back to speed, 0 to 1. */
+  push: number;
+  /** Exit speed for every m/s of the wheel's surface. */
+  efficiency: number;
+}
+
+export interface RapidFire {
+  ballsPerSecond: number;
+  /** In one burst. */
+  balls: number;
+  flywheel: Flywheel;
+}
+
+/** Last year's shooter. Its inertia and push are guesses. */
+export const DEFAULT_RAPID_FIRE: RapidFire = {
+  ballsPerSecond: 12,
+  balls: 25,
+  flywheel: {
+    motor: "KRAKEN_X60",
+    motors: 2,
+    gearRatio: 1.22,
+    wheelRadius: 0.051,
+    inertia: 0.004,
+    supplyLimit: 60,
+    statorLimit: 120,
+    push: 0.5,
+    efficiency: 0.65,
+  },
+};
+
+/** How fast a calibrated shooter shoots for its wheel speed, in the middle of the hood angles it was measured at. */
+export const averageEfficiency = (m: ExportMechanism) =>
+  m.efficiencyAtRef + m.efficiencyPerHoodDegree * ((m.minHood + m.maxHood) / 2 - m.hoodRef);
+
+/** The share of its speed the wheel loses to one ball. The same as Flywheel.drop in the backend. */
+export const dropPerBall = ({ efficiency, wheelRadius, inertia }: Flywheel, ballMass: number) =>
+  Math.min(1, (ballMass * efficiency * wheelRadius ** 2) / inertia);
+
+/** The rate of fire that scores the most every second. Of rates that are about as good, the slowest. */
+export function bestRate({ byRate }: WheelResult): { rate: number; scored: number } {
+  const scored = byRate.map((chance, i) => (i + 1) * chance);
+  const most = Math.max(...scored);
+  const i = scored.findIndex((value) => value >= 0.99 * most);
+  return { rate: i + 1, scored: scored[i] };
+}
+
+/** The wheel around one ball. Speeds are what it would give a ball at that moment, in m/s. */
+export interface WheelShot {
+  time: number;
+  before: number;
+  after: number;
+  /** Seconds from there back to full speed. */
+  recovery: number;
+}
+
+/** How the flywheel keeps up with one mode's shot. */
+export interface WheelResult {
+  /** Slower than the shot asks for when the motors can't get there. */
+  setpoint: number;
+  /** Seconds from one ball until the wheel is back at full speed. */
+  recoveryTime: number;
+  /** The share of balls that score, over many bursts. */
+  hitChance: number;
+  /** The speeds that score at this pitch. */
+  scoring?: { low: number; high: number };
+  /** The hit chance at 1, 2, 3, ... balls per second. */
+  byRate: number[];
+  balls: WheelShot[];
+}

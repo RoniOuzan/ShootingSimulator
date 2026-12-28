@@ -59,6 +59,21 @@ class JsonTest {
         assertTrue(written.length() > 100, "a real answer, not an error: " + written);
     }
 
+    /** A shot test with a burst: the only request with numbers inside an object inside an object, and an enum of its own. */
+    @Test
+    void rapidFireIsTheSameAsWithGson() {
+        String request = REQUEST.formatted("HORIZONTAL").replaceFirst("\\{", """
+                { "rapidFire": { "ballsPerSecond": 12, "balls": 5, "flywheel": { "motor": "NEO_VORTEX", "motors": 2, "gearRatio": 1.5,
+                  "wheelRadius": 0.0508, "inertia": 0.004, "supplyLimit": 40, "statorLimit": 80, "push": 0.5, "efficiency": 0.6 } },""");
+        DataPacket ours = Json.convert(Json.parse(request), PacketHandler.packetType("shotTest"));
+        DataPacket gsons = JsonUtil.fromJson(request, PacketHandler.packetType("shotTest"));
+        assertEquals(JsonUtil.toJson(gsons), JsonUtil.toJson(ours), "the request");
+
+        String written = Json.write(replies(ours).get(0));
+        assertTrue(written.contains("byRate"), written);
+        assertEquals(JsonParser.parseString(JsonUtil.toJson(replies(gsons).get(0))), JsonParser.parseString(written), "the reply");
+    }
+
     private static List<Object> replies(DataPacket packet) {
         List<Object> replies = new ArrayList<>();
         packet.handle((type, payload) -> {
