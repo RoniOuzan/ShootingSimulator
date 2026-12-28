@@ -5,7 +5,7 @@ import com.shooting_simulator.simulation.ShotTest;
 import com.shooting_simulator.simulation.Trajectory;
 import com.shooting_simulator.simulation.obstacles.Obstacle;
 import com.shooting_simulator.simulation.physics.TrajectorySolver;
-import com.shooting_simulator.simulation.rapidfire.Flywheel;
+import com.shooting_simulator.simulation.rapidfire.Burst;
 import com.shooting_simulator.simulation.rapidfire.RapidFire;
 import com.shooting_simulator.simulation.records.CostWeights;
 import com.shooting_simulator.simulation.records.PhysicalValues;
@@ -45,8 +45,8 @@ public class ShotTestPacket implements DataPacket {
     /** The same seed gives the same errors again. */
     public long seed;
 
-    /** Null: one by one. */
-    public Burst rapidFire;
+    /** As fast as the shooter fires ({@link PhysicalValues#rapidFire}), and not one by one. */
+    public boolean isRapid;
 
     /** Sent back as it came, so the frontend knows which settings the shots were fired with. */
     public String settings;
@@ -56,7 +56,7 @@ public class ShotTestPacket implements DataPacket {
         ShooterState state = this.origin.getState(this.initialX);
         TrajectorySolver solver = new TrajectorySolver(
                 state, this.target, this.physicalValues, this.obstacles, OptimalResolution.valueOf(this.resolutionMode));
-        int count = this.rapidFire == null ? Math.min(MAX_SHOTS, this.shotCount) : Math.min(MAX_BALLS, this.rapidFire.balls());
+        int count = this.isRapid ? Math.min(MAX_BALLS, this.physicalValues.rapidFire.balls()) : Math.min(MAX_SHOTS, this.shotCount);
         List<ShotTest.ShotError> errors = ShotTest.randomErrors(Math.max(1, count), this.seed);
 
         List<ModeResult> modes = new ArrayList<>();
@@ -74,7 +74,7 @@ public class ShotTestPacket implements DataPacket {
         double speed = best.getInitialShootingVelocity().getNorm();
         HitChance chance = new HitChance(solver, best.isFlat());
 
-        WheelResult wheel = this.rapidFire == null ? null : wheelOf(chance, pitch, speed, errors.size());
+        WheelResult wheel = this.isRapid ? wheelOf(chance, pitch, speed, errors.size()) : null;
         List<ShotTest.Shot> shots = wheel == null ? ShotTest.fire(solver, best, errors)
                 : ShotTest.fire(solver, best, errors, i -> wheel.balls().get(i).before());
         return new ModeResult(type, pitch, speed, 1 - chance.missChance(pitch, speed),
@@ -82,8 +82,9 @@ public class ShotTestPacket implements DataPacket {
     }
 
     private WheelResult wheelOf(HitChance chance, double pitch, double speed, int balls) {
-        RapidFire rapidFire = new RapidFire(this.rapidFire.flywheel(), this.physicalValues.mass, speed);
-        // One table for the thousands of balls below: the wheel is never faster than its setpoint
+        Burst burst = this.physicalValues.rapidFire;
+        RapidFire rapidFire = new RapidFire(burst.flywheel(), this.physicalValues.mass, speed);
+        // One table for all the rates below: the wheel is never faster than its setpoint
         double[] misses = new double[SPEEDS + 1];
         double setpoint = rapidFire.setpoint();
         for (int i = 0; i <= SPEEDS; i++) misses[i] = chance.missChance(pitch, setpoint * i / SPEEDS);
@@ -93,20 +94,17 @@ public class ShotTestPacket implements DataPacket {
             return misses[below] + (at - below) * (misses[below + 1] - misses[below]);
         };
 
-        double rate = Math.max(0.1, this.rapidFire.ballsPerSecond());
+        double rate = burst.ballsPerSecond();
         double[] byRate = new double[MAX_RATE];
-        for (int i = 0; i < MAX_RATE; i++) byRate[i] = rapidFire.hitChance(balls, i + 1, missChance);
+        for (int i = 0; i < MAX_RATE; i++) byRate[i] = 1 - rapidFire.missChance(balls, i + 1, missChance);
 
         HitChance.SpeedRange scoring = null; // around the speed that is asked for
         for (HitChance.SpeedRange range : chance.scoringSpeeds(pitch)) {
             if (scoring == null || range.low() <= speed) scoring = range;
         }
-        return new WheelResult(setpoint, rapidFire.recoveryTime(), rapidFire.hitChance(balls, rate, missChance), scoring, byRate,
+        return new WheelResult(setpoint, rapidFire.recoveryTime(), 1 - rapidFire.missChance(balls, rate, missChance), scoring, byRate,
                 rapidFire.burst(RapidFire.fireTimes(balls, rate, new Random(this.seed))));
     }
-
-    /** Balls fired faster than one by one, and the flywheel that has to keep up. */
-    record Burst(double ballsPerSecond, int balls, Flywheel flywheel) {}
 
     /**
      * pitch, speed and hitChance are null, and there are no shots, when the mode finds no shot from here.

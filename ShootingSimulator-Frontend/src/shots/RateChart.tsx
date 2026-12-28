@@ -18,7 +18,7 @@ export default function RateChart({ modes, ballsPerSecond }: { modes: ModeShots[
     <section className="view-panel">
       <header className="panel-header">
         <h3 className="panel-title">Balls scored every second</h3>
-        <span className="panel-sub">by how many are fired every second</span>
+        <span className="panel-sub">if these same shots, aimed for {ballsPerSecond} a second, were fired at another rate</span>
       </header>
       <div style={{ width: "100%", height: "100%", minHeight: "260px", flex: 1 }}>
         <ResponsiveContainer width="100%" height="100%">

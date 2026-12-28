@@ -3,7 +3,7 @@ import { usePersistedState } from "../hooks/usePersistedState";
 import { useScrollToResult } from "../hooks/useScrollToResult";
 import Section from "../components/Section";
 import { Play } from "../components/Icons";
-import { liftFromSpin, liftValueOf, type SharedConfig } from "../types";
+import { liftFromSpin, liftValueOf, physicalValuesOf, type SharedConfig } from "../types";
 import type { ExportMechanism } from "../surface/mechanismExport";
 import ShotTable from "./ShotTable";
 import CalibrationResults from "./CalibrationResults";
@@ -68,7 +68,7 @@ export default function CalibrationView({
         type: "calibrate",
         data: {
           origin: sharedConfig.origin,
-          physicalValues: { ...sharedConfig.hardware, ...sharedConfig.aerodynamics },
+          physicalValues: physicalValuesOf(sharedConfig),
           mechanism,
           landingHeight,
           shots,

@@ -1,5 +1,6 @@
 package com.shooting_simulator.simulation.records;
 
+import com.shooting_simulator.simulation.rapidfire.Burst;
 import lombok.AllArgsConstructor;
 import lombok.ToString;
 
@@ -30,9 +31,8 @@ public class PhysicalValues {
     public Double liftCoeff;
 
     /**
-     * What OPTIMAL plans for. True: the best chance to score with {@link #angleError} and {@link #velocityError}, for
-     * a wheel that is back at speed before every ball. False (also in older saved configs): rapid fire, a flatter shot
-     * that takes less from the wheel.
+     * How fast the shooter fires, which OPTIMAL picks its arc for: the faster, the flatter, as a slower ball takes less
+     * from the wheel. Null: every ball gets a wheel at full speed.
      */
-    public boolean singleShots;
+    public Burst rapidFire;
 }

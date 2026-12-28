@@ -39,7 +39,7 @@ export default function QuickShotView({ isConnected, shots, sendMessage, sharedC
 
   const shot = shots[simulationType];
   const { best, isCurrent } = useBestShot({ sharedConfig, simulationType, initialX: -distance, shot, isConnected, sendMessage });
-  const { target, hardware, origin } = sharedConfig;
+  const { target, hardware, origin, rapidFire } = sharedConfig;
 
   return (
     <div className="quick-view">
@@ -100,7 +100,7 @@ export default function QuickShotView({ isConnected, shots, sendMessage, sharedC
               <span>
                 Shooter and target
                 <small>
-                  {hardware.minAngle}–{hardware.maxAngle}°, {hardware.minVel}–{hardware.maxVel} m/s, from {origin.initialY} m up to {target.center.y} m
+                  {hardware.minAngle}–{hardware.maxAngle}°, {hardware.minVel}–{hardware.maxVel} m/s, from {origin.initialY} m up to {target.center.y} m, {rapidFire.ballsPerSecond} balls a second
                 </small>
               </span>
               <ChevronDown />
@@ -133,7 +133,7 @@ export default function QuickShotView({ isConnected, shots, sendMessage, sharedC
           {!onOpenSettings && (
             <>
               Target {target.center.y} m high, shooter {origin.initialY} m high, pitch {hardware.minAngle}–{hardware.maxAngle}°,
-              exit speed {hardware.minVel}–{hardware.maxVel} m/s. Change these in Settings.
+              exit speed {hardware.minVel}–{hardware.maxVel} m/s, {rapidFire.ballsPerSecond} balls a second. Change these in Settings.
             </>
           )}
         </p>

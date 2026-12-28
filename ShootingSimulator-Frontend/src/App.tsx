@@ -7,6 +7,7 @@ import QuickShotView from "./quick/QuickShotView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
 import { NARROW, PHONE, useMediaQuery } from "./hooks/useMediaQuery";
 import { usePersistedState } from "./hooks/usePersistedState";
+import { DEFAULT_RAPID_FIRE, averageEfficiency } from "./rapidFire";
 import { innerRadiusOf, type OptimalResults, type SharedConfig, type SimulationResults, type SimulationType, type SolvedShot } from "./types";
 import type { ShotTestResults } from "./shots/shotTest";
 import type { ExportMechanism } from "./surface/mechanismExport";
@@ -56,12 +57,19 @@ export default function App() {
     "sharedConfig",
     DEFAULT_CONFIG,
   );
+  // The calibration the robot export converts hood angle and wheel speed with (null: not calibrated).
+  const [exportMechanism, setExportMechanism] = usePersistedState<ExportMechanism | null>("export_mechanism", null);
+  // Where the Shot test kept it before Optimal used it too. A config saved back then has none.
+  const [oldRapidFire] = usePersistedState("shots_rapidFire", DEFAULT_RAPID_FIRE);
   // Every tab sends what the sidebar shows, also when it was never set.
-  const sharedConfig = useMemo<SharedConfig>(() => ({
-    ...savedConfig,
-    aerodynamics: { ...savedConfig.aerodynamics, innerRadius: innerRadiusOf(savedConfig.aerodynamics) },
-    hardware: { ...savedConfig.hardware, singleShots: savedConfig.hardware.singleShots ?? false },
-  }), [savedConfig]);
+  const sharedConfig = useMemo<SharedConfig>(() => {
+    const rapidFire = savedConfig.rapidFire ?? oldRapidFire;
+    return {
+      ...savedConfig,
+      aerodynamics: { ...savedConfig.aerodynamics, innerRadius: innerRadiusOf(savedConfig.aerodynamics) },
+      rapidFire: exportMechanism ? { ...rapidFire, flywheel: { ...rapidFire.flywheel, efficiency: averageEfficiency(exportMechanism) } } : rapidFire,
+    };
+  }, [savedConfig, oldRapidFire, exportMechanism]);
 
   // Data stores
   const [simulatorResults, setSimulatorResults] = useState<SimulationResults>({
@@ -79,8 +87,6 @@ export default function App() {
   const [surfaceResults, setSurfaceResults] = useState<any>({});
   const [calibrationReply, setCalibrationReply] = useState<CalibrationReply | null>(null);
   const [shotTestResults, setShotTestResults] = useState<ShotTestResults | null>(null);
-  // The calibration the robot export converts hood angle and wheel speed with (null: not calibrated).
-  const [exportMechanism, setExportMechanism] = usePersistedState<ExportMechanism | null>("export_mechanism", null);
   const [optimalResults, setOptimalResults] = useState<OptimalResults>({
     trajectories: [],
     bestTrajectory: null,
@@ -313,6 +319,7 @@ export default function App() {
           updateConfig={updateConfig}
           isCollapsed={isNarrow ? !drawerOpen : sidebarCollapsed}
           onToggleCollapse={() => (isNarrow ? setDrawerOpen(!drawerOpen) : setSidebarCollapsed(!sidebarCollapsed))}
+          isCalibrated={exportMechanism !== null}
         />
         {isNarrow && drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
 
@@ -383,7 +390,7 @@ export default function App() {
                 results={shotTestResults}
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
-                mechanism={exportMechanism}
+                updateConfig={updateConfig}
               />
             )}
             {activeTab === "calibration" && (

@@ -1,6 +1,7 @@
 package com.shooting_simulator.simulation;
 
 import com.shooting_simulator.simulation.physics.TrajectorySolver;
+import com.shooting_simulator.simulation.rapidfire.BurstSpeeds;
 import com.shooting_simulator.simulation.records.PhysicalValues;
 import com.shooting_simulator.simulation.records.Sample;
 import com.shooting_simulator.simulation.records.TargetAxis;
@@ -11,6 +12,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.DoubleUnaryOperator;
+import java.util.function.ToDoubleFunction;
 
 /**
  * The chance that a shot scores when the shooter is not exact.
@@ -29,8 +32,15 @@ public class HitChance {
     private static final int PITCHES_PER_SIGMA = 2;      // enough for a normal distribution: finer changes nothing
     private static final double SPEED_SPAN = 1.5;        // how far past the flywheel limits to look for scoring speeds, as a factor
     private static final double SPEED_PRECISION = 1e-3;  // of the scoring speeds, in standard deviations
+    private static final double BEST_SPEED_PRECISION = 1e-5; // finer, as in a burst this speed isn't quite the best, so its rounding shows
     private static final int INTERVAL_CHECKS = 12;       // shots checked inside a range that may be partly blocked
     private static final double MIN_SIGMA = 1e-3;
+
+    /**
+     * A chance to miss that is as good as none: one in a million. Room for error beyond it is worth nothing, and shots that
+     * are all this certain must be told apart by something else, or rounding does it.
+     */
+    public static final double CERTAIN = 1e-6;
 
     private final TrajectorySolver solver;
     private final TargetConfig target;
@@ -40,6 +50,8 @@ public class HitChance {
     private final double pitchSigma;
     private final double speedSigma;
     private final double pitchStep;
+    /** Null when every ball gets a wheel at full speed. */
+    private final BurstSpeeds burst;
 
     private final Map<Long, List<SpeedRange>> gridPitches = new HashMap<>();
 
@@ -61,6 +73,7 @@ public class HitChance {
         this.pitchSigma = Math.max(pitchError, MIN_SIGMA);
         this.speedSigma = Math.max(speedError, MIN_SIGMA);
         this.pitchStep = this.pitchSigma / PITCHES_PER_SIGMA;
+        this.burst = this.physicalValues.rapidFire == null ? null : BurstSpeeds.of(this.physicalValues.rapidFire, this.physicalValues.mass);
     }
 
     /**
@@ -68,6 +81,11 @@ public class HitChance {
      * hit is so close to 1 that a double can't tell two shots apart.
      */
     public double missChance(double pitch, double speed) {
+        return overPitchErrors(pitch, ranges -> missChanceFromSpeed(ranges, speed));
+    }
+
+    /** The average over the pitch error of a miss chance that is known for the speeds that score at one pitch. */
+    private double overPitchErrors(double pitch, ToDoubleFunction<List<SpeedRange>> missChanceAt) {
         long first = (long) Math.ceil((pitch - PITCH_SPAN * this.pitchSigma) / this.pitchStep);
         long last = (long) Math.floor((pitch + PITCH_SPAN * this.pitchSigma) / this.pitchStep);
 
@@ -77,14 +95,35 @@ public class HitChance {
             double error = (i * this.pitchStep - pitch) / this.pitchSigma;
             double weight = Math.exp(-error * error / 2);
             totalWeight += weight;
-            miss += weight * missChanceFromSpeed(scoringSpeedsOnGrid(i), speed);
+            miss += weight * missChanceAt.applyAsDouble(scoringSpeedsOnGrid(i));
         }
         return miss / totalWeight;
     }
 
-    /** The chance to score with this shot, from 0 to 1. */
+    /**
+     * The chance to miss of a ball fired as fast as the shooter fires ({@link PhysicalValues#rapidFire}): one that comes
+     * before the flywheel is back at speed leaves slower. Without a rate of fire it is {@link #missChance}.
+     */
+    public double missChanceInBurst(double pitch, double speed) {
+        if (this.burst == null) return missChance(pitch, speed);
+
+        double setpoint = this.burst.setpoint(speed);
+        double[] shares = this.burst.shares(setpoint);
+        return Math.max(0, overPitchErrors(pitch, ranges -> {
+            double tooSlow = ranges.isEmpty() ? Double.MAX_VALUE : ranges.get(0).low() - PITCH_SPAN * this.speedSigma;
+            double miss = 0;
+            for (int i = 0; i < shares.length; i++) {
+                if (shares[i] == 0) continue;
+                double ballSpeed = setpoint * i / (shares.length - 1);
+                miss += ballSpeed < tooSlow ? shares[i] : shares[i] * missChanceFromSpeed(ranges, ballSpeed);
+            }
+            return miss;
+        }));
+    }
+
+    /** The chance to score with this shot, from 0 to 1, as fast as the shooter fires. */
     public double hitChance(Trajectory shot) {
-        return 1 - missChance(shot.getInitialShootingVelocity().getAngle().getDegrees(), shot.getInitialShootingVelocity().getNorm());
+        return 1 - missChanceInBurst(shot.getInitialShootingVelocity().getAngle().getDegrees(), shot.getInitialShootingVelocity().getNorm());
     }
 
     /**
@@ -160,24 +199,25 @@ public class HitChance {
     private double bestSpeedIn(double pitch, SpeedRange range) {
         double a = range.low(), b = range.high();
         double middle = (a + b) / 2;
-        if (missChance(pitch, middle) == 0) return middle; // the target is huge next to the error: nothing to improve
+        // Where every speed is as good as certain, the middle one has the most room
+        DoubleUnaryOperator cost = speed -> missChance(pitch, speed) + CERTAIN * Math.pow((speed - middle) / this.speedSigma, 2);
 
         double phi = (Math.sqrt(5) - 1) / 2;
         double x1 = b - phi * (b - a), x2 = a + phi * (b - a);
-        double miss1 = missChance(pitch, x1), miss2 = missChance(pitch, x2);
-        while (b - a > this.speedSigma * SPEED_PRECISION) {
-            if (miss1 < miss2) {
+        double cost1 = cost.applyAsDouble(x1), cost2 = cost.applyAsDouble(x2);
+        while (b - a > this.speedSigma * BEST_SPEED_PRECISION) {
+            if (cost1 < cost2) {
                 b = x2;
                 x2 = x1;
-                miss2 = miss1;
+                cost2 = cost1;
                 x1 = b - phi * (b - a);
-                miss1 = missChance(pitch, x1);
+                cost1 = cost.applyAsDouble(x1);
             } else {
                 a = x1;
                 x1 = x2;
-                miss1 = miss2;
+                cost1 = cost2;
                 x2 = a + phi * (b - a);
-                miss2 = missChance(pitch, x2);
+                cost2 = cost.applyAsDouble(x2);
             }
         }
         return (a + b) / 2;

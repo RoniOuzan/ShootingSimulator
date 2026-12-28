@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { SharedConfig, SimulationType, SolvedShot } from "../types";
+import { physicalValuesOf, type SharedConfig, type SimulationType, type SolvedShot } from "../types";
 
 type SendMessage = (payload: unknown, showTime?: boolean) => void;
 
@@ -32,7 +32,7 @@ function useNewestAnswer({ type, settings, answered, isConnected, sendMessage, s
       asked.current = { settings, at: performance.now() };
       const request = JSON.parse(settings);
       sendMessage(
-        { type, data: { ...request, physicalValues: { ...request.hardware, ...request.aerodynamics }, settings } },
+        { type, data: { ...request, physicalValues: physicalValuesOf(request), settings } },
         showTime,
       );
     };

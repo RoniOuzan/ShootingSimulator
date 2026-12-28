@@ -3,7 +3,7 @@ import ControlSlider from "../components/ControlSlider";
 import ProgressOverlay from "../components/ProgressOverlay";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useScrollToProgress } from "../hooks/useScrollToResult";
-import type { SharedConfig, SimulationType } from "../types";
+import { physicalValuesOf, settingsFor, type SharedConfig, type SimulationType } from "../types";
 import CodeExporter, {
   type ModelState,
   type SweepGrid,
@@ -360,7 +360,7 @@ export default function SurfaceSweepView({
 
   const sweepBounds = { minDist, maxDist, distStep, minRadialVel, maxRadialVel, radialVelStep };
   // The sweep sets its own radial velocities, so the sidebar's does not make a surface out of date
-  const settings = JSON.stringify({ ...currentConfig, origin: { ...currentConfig.origin, radialVelocity: 0 }, simulationType, sweepBounds });
+  const settings = JSON.stringify({ ...settingsFor(simulationType, currentConfig), origin: { ...currentConfig.origin, radialVelocity: 0 }, simulationType, sweepBounds });
   const isStale = surfaceData?.settings != null && surfaceData.settings !== settings;
   // Fit and export with the settings the surface was made with. The sliders may have moved since, and new pivot or
   // flywheel limits on an old fit would be wrong robot code.
@@ -539,10 +539,7 @@ export default function SurfaceSweepView({
         data: {
           simulationType,
           ...currentConfig,
-          physicalValues: {
-            ...currentConfig.hardware,
-            ...currentConfig.aerodynamics,
-          },
+          physicalValues: physicalValuesOf(currentConfig),
           sweepBounds,
           settings,
         },

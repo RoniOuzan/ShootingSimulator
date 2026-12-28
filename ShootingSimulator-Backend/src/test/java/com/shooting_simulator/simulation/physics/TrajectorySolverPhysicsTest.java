@@ -181,7 +181,7 @@ class TrajectorySolverPhysicsTest {
     @ParameterizedTest
     @CsvSource({"BALL, 0.22, 0.075, 0", "RING, 0.235, 0.178, 0.127", "FRISBEE, 0.175, 0.135, 0"})
     void landsWhereASimulationWithTinyStepsDoes(String shape, double mass, double radius, double innerRadius) {
-        PhysicalValues p = new PhysicalValues(10, 85, 1, 20, 0.002, 0.01, 0.35, 0.1, mass, radius, innerRadius, 0.5, 1.0, shape, null, false);
+        PhysicalValues p = new PhysicalValues(10, 85, 1, 20, 0.002, 0.01, 0.35, 0.1, mass, radius, innerRadius, 0.5, 1.0, shape, null, null);
         for (double[] shot : new double[][]{{2, 8, 70}, {4, 9.5, 58}, {7, 14, 45}}) {
             double expected = landingWithTinySteps(p, shot[0], shot[1], shot[2]);
             for (CenterResolution resolution : CenterResolution.values()) {

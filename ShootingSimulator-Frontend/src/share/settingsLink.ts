@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG } from "../defaultConfig";
+import { MOTORS, type RapidFire } from "../rapidFire";
 import { SOLVES_HERE } from "../solver/solver";
 import type { ExportMechanism } from "../surface/mechanismExport";
 import type { ObstacleConfig, SharedConfig, SimulationType } from "../types";
@@ -101,7 +102,7 @@ function checkConfig(sent: Unchecked): SharedConfig {
       ...(sent.aerodynamics.pieceName != null && { pieceName: text(sent.aerodynamics.pieceName) }),
       shape: oneOf(sent.aerodynamics.shape, ["BALL", "RING", "DISK", "FRISBEE", "FOOTBALL"]),
     },
-    hardware: { ...numbers(DEFAULT_CONFIG.hardware, sent.hardware), singleShots: sent.hardware.singleShots === true },
+    hardware: numbers(DEFAULT_CONFIG.hardware, sent.hardware),
     cost: {
       ...numbers(DEFAULT_CONFIG.cost, sent.cost),
       preset: oneOf(sent.cost.preset, ["ROBUST", "SLOW_SHOT", "FAST_ARRIVAL", "SWISH", "BALANCED", "CUSTOM"]),
@@ -113,7 +114,16 @@ function checkConfig(sent: Unchecked): SharedConfig {
         : { ...named, type: "POLYGON", vertices: obstacle.vertices.map(point) };
     }),
     resolutionMode: oneOf(sent.resolutionMode, ["FAST", "BALANCED", "ACCURATE", "ORBIT"]),
+    rapidFire: checkRapidFire(sent.rapidFire),
   };
+}
+
+/** Older links have none. */
+function checkRapidFire(sent: Unchecked): RapidFire {
+  const known = DEFAULT_CONFIG.rapidFire;
+  if (sent == null) return known;
+  const motor = oneOf(sent.flywheel.motor, MOTORS.map((m) => m.value));
+  return { ...numbers(known, sent), flywheel: { ...numbers(known.flywheel, sent.flywheel), motor } };
 }
 
 function checkMechanism(sent: Unchecked): ExportMechanism | null {

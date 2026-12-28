@@ -1,6 +1,6 @@
 import { CHART } from "../components/chartTheme";
 import type { SharedConfig, SimulationType } from "../types";
-import type { RapidFire, WheelResult } from "./rapidFire";
+import type { WheelResult } from "../rapidFire";
 
 export const MODE_NAMES: Record<SimulationType, string> = { CENTER: "Centre", OPTIMAL: "Optimal" };
 export const MODE_COLORS: Record<SimulationType, string> = { CENTER: CHART.blue, OPTIMAL: CHART.accent };
@@ -41,7 +41,7 @@ export interface ShotTestResults extends ShotTestReply {
 }
 
 /** What the shots are fired with. Sent along and sent back, so a result is drawn with its own settings. */
-export type ShotSettings = SharedConfig & { initialX: number; rapidFire?: RapidFire };
+export type ShotSettings = SharedConfig & { initialX: number; isRapid: boolean };
 
 // The first shots go one at a time so you can follow them, the rest in a stream
 const SLOW_SHOTS = 8;

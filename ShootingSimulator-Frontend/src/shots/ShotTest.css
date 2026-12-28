@@ -77,46 +77,7 @@
   border: none;
 }
 
-.motor-field {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-
-.motor-field select {
-  height: 32px;
-  padding: 0 8px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-}
-
-.motor-field .segment {
-  min-width: 32px;
-}
-
 @media (max-width: 700px) {
-  .motor-field {
-    font-size: 0.88rem;
-  }
-
-  /* An iPhone zooms the page into any field smaller than this */
-  .motor-field select {
-    height: 44px;
-    padding: 0 12px;
-    border: none;
-    font-size: 16px;
-  }
-
-  .motor-field .segment {
-    min-width: 44px;
-  }
-
   .app-container .tab-sidebar > .shot-kind {
     order: 0;
   }

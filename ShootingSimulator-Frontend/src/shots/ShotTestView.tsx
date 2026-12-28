@@ -1,12 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import DistanceSlider from "../components/DistanceSlider";
 import { Play, Reset } from "../components/Icons";
+import { BurstSliders } from "../components/RateOfFire";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useScrollToResult } from "../hooks/useScrollToResult";
-import type { ExportMechanism } from "../surface/mechanismExport";
-import type { SharedConfig } from "../types";
-import RapidFireCards from "./RapidFireCards";
-import { DEFAULT_RAPID_FIRE, averageEfficiency, bestRate, type RapidFire } from "./rapidFire";
+import { bestRate, type RapidFire } from "../rapidFire";
+import { physicalValuesOf, type SharedConfig } from "../types";
 import ShotPanel from "./ShotPanel";
 import {
   MODE_NAMES,
@@ -29,26 +28,21 @@ interface Props {
   results: ShotTestResults | null;
   sendMessage: (payload: unknown, showTime?: boolean) => void;
   sharedConfig: SharedConfig;
-  /** The calibration of the robot export, for how much of the wheel's speed a ball gets. */
-  mechanism: ExportMechanism | null;
+  updateConfig: (section: "rapidFire", updates: RapidFire) => void;
 }
 
 const SHOT_COUNTS = [100, 1000, 5000];
 
-export default function ShotTestView({ isConnected, isCalculating, results, sendMessage, sharedConfig, mechanism }: Props) {
+export default function ShotTestView({ isConnected, isCalculating, results, sendMessage, sharedConfig, updateConfig }: Props) {
   const [initialX, setInitialX] = usePersistedState("traj_initialX", -4.0);
   const [shotCount, setShotCount] = usePersistedState("shots_count", 1000);
   const [isRapid, setIsRapid] = usePersistedState("shots_isRapid", false);
-  const [savedRapidFire, setRapidFire] = usePersistedState<RapidFire>("shots_rapidFire", DEFAULT_RAPID_FIRE);
-  const rapidFire = useMemo(
-    () => (mechanism ? { ...savedRapidFire, flywheel: { ...savedRapidFire.flywheel, efficiency: averageEfficiency(mechanism) } } : savedRapidFire),
-    [savedRapidFire, mechanism],
-  );
+  const { rapidFire } = sharedConfig;
 
   // Coming back to the tab shows the result right away; only shots fired while you watch are animated
   const [openedAt] = useState(() => performance.now());
 
-  const settings = JSON.stringify({ ...sharedConfig, initialX, ...(isRapid && { rapidFire }) } satisfies ShotSettings);
+  const settings = JSON.stringify({ ...sharedConfig, initialX, isRapid } satisfies ShotSettings);
   const isStale = results != null && results.settings !== settings;
 
   const [resultRef, expectResult] = useScrollToResult(results);
@@ -61,9 +55,9 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
         data: {
           ...sharedConfig,
           initialX,
-          physicalValues: { ...sharedConfig.hardware, ...sharedConfig.aerodynamics },
+          physicalValues: physicalValuesOf(sharedConfig),
           shotCount,
-          ...(isRapid && { rapidFire }),
+          isRapid,
           seed: Math.floor(Math.random() * 1e9),
           settings,
         },
@@ -130,7 +124,12 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
           <DistanceSlider initialX={initialX} setInitialX={setInitialX} />
         </div>
 
-        {isRapid && <RapidFireCards rapidFire={rapidFire} onChange={setRapidFire} ballMass={sharedConfig.aerodynamics.mass} mechanism={mechanism} />}
+        {isRapid && (
+          <div className="tab-config-card">
+            <h3>Burst</h3>
+            <BurstSliders rapidFire={rapidFire} onChange={(changed) => updateConfig("rapidFire", changed)} />
+          </div>
+        )}
 
         <div className="sweep-info">
           <p>
@@ -138,12 +137,11 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
           </p>
           <p className="hint">
             Both modes get the same random errors. Change their size under "Expected mechanism error" in Settings.
-            {isRapid && " The balls also come a little unevenly, and the battery is taken as a steady 12 V."}
+            {isRapid && " The flywheel is there too, under \"Rate of fire\". The balls also come a little unevenly, and the battery is taken as a steady 12 V."}
           </p>
-          {isRapid === sharedConfig.hardware.singleShots && (
+          {!isRapid && rapidFire.ballsPerSecond > 1 && (
             <p className="hint">
-              {isRapid ? "This is rapid fire, but Optimal plans for single shots." : "This fires one by one, but Optimal plans for rapid fire."}
-              {" "}Change that under "Optimal plans for" in Settings.
+              Optimal's arc is for {rapidFire.ballsPerSecond} balls a second. Change that under "Rate of fire" in Settings.
             </p>
           )}
         </div>
@@ -185,7 +183,7 @@ function Playback({ results, isStale, autoplay }: { results: ShotTestResults; is
   const optimal = results.modes.find((mode) => mode.type === "OPTIMAL");
   const verdict = center?.shots.length && optimal?.shots.length ? verdictOf(center, optimal) : null;
   const distance = +Math.abs(settings.initialX - settings.target.center.x).toFixed(2);
-  const { rapidFire } = settings;
+  const rapidFire = settings.isRapid ? settings.rapidFire : null;
 
   return (
     <>

@@ -2,6 +2,7 @@ package com.shooting_simulator.json;
 
 import com.shooting_simulator.simulation.ShotTest;
 import com.shooting_simulator.simulation.Trajectory;
+import com.shooting_simulator.simulation.rapidfire.Burst;
 import com.shooting_simulator.simulation.rapidfire.Flywheel;
 import com.shooting_simulator.simulation.rapidfire.Motor;
 import com.shooting_simulator.util.json.JsonUtil;
@@ -129,7 +130,8 @@ class ShotTestPacketTest {
 
     private static ShotTestPacket rapidFire(double distance, long seed, double rate, double supplyLimit) {
         ShotTestPacket packet = request(distance, 7, seed, "HORIZONTAL", "", 12);
-        packet.rapidFire = new ShotTestPacket.Burst(rate, 100, new Flywheel(Motor.KRAKEN_X60, 1, 1.2, 0.0508, 0.004, supplyLimit, 60, 0.5, 0.65));
+        packet.isRapid = true;
+        packet.physicalValues.rapidFire = new Burst(rate, 100, new Flywheel(Motor.KRAKEN_X60, 1, 1.2, 0.0508, 0.004, supplyLimit, 60, 0.5, 0.65));
         return packet;
     }
 
