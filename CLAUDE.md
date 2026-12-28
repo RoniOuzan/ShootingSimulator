@@ -130,7 +130,7 @@ The export has a WPILib 2026/2027 switch (`export_wpilibYear` in localStorage, d
   - `quick/` → `quickShot` (the Quick shot tab, made for phones; shares the distance and aim mode with the other tabs, asks one question at a time and dims the numbers until they are for the distance shown)
   - `visualizer/` → `calculate`
   - `optimal/` → `optimal`
-  - `shots/` → `shotTest` (the Shot test tab: animates both modes' shots on one clock; `shotTest.ts` holds the timing, scales and the verdict, which calls a gap luck unless the shots only one mode scored are clearly uneven; "Rapid fire" adds `rapidFire` to the request, whose flywheel is saved as `shots_rapidFire` and starts as last year's robot with a guessed inertia and push)
+  - `shots/` → `shotTest` (the Shot test tab: animates both modes' shots on one clock; `shotTest.ts` holds the timing, scales and the verdict, which calls a gap luck unless the shots only one mode scored are clearly uneven; "Rapid fire" adds `rapidFire` to the request, whose flywheel is saved as `shots_rapidFire` and starts as last year's robot: its inertia from its `kA`, a guessed push. The page shows the inertia as the weight of a solid wheel, which people know; it hardly changes the best rate of fire)
   - `sweep/` → `sweep`
   - `surface/` → `surface`
   - `calibration/` → `calibrate` (shots, settings and example data live in its own localStorage keys; rows without a landing are left out of the fit; a result is shown only while the shots are the ones it was fitted to; Apply writes drag and spin or lift coefficient into `SharedConfig.aerodynamics`, only if the shape has not changed since the fit)

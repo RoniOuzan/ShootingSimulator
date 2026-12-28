@@ -1,6 +1,6 @@
 import ControlSlider from "../components/ControlSlider";
 import type { ExportMechanism } from "../surface/mechanismExport";
-import { MOTORS, dropPerBall, type Flywheel, type RapidFire } from "./rapidFire";
+import { MOTORS, dropPerBall, inertiaOf, wheelWeight, type Flywheel, type RapidFire } from "./rapidFire";
 
 interface Props {
   rapidFire: RapidFire;
@@ -43,12 +43,12 @@ export default function RapidFireCards({ rapidFire, onChange, ballMass, mechanis
         <ControlSlider
           label="Wheel radius" value={flywheel.wheelRadius} min={0.02} max={0.12} step={0.001} precision={4} unit="m"
           hint={`A ${((2 * flywheel.wheelRadius) / 0.0254).toFixed(1)} inch wheel`}
-          onChange={(wheelRadius) => setWheel({ wheelRadius })}
+          onChange={(wheelRadius) => setWheel({ wheelRadius, inertia: inertiaOf(wheelWeight(flywheel), wheelRadius) })}
         />
         <ControlSlider
-          label="Inertia" value={flywheel.inertia} min={0.0005} max={0.02} step={0.0001} precision={4} unit="kg·m²"
-          hint={`All that turns, from your CAD. Every ball takes ${(dropPerBall(flywheel, ballMass) * 100).toFixed(0)}% of its speed.`}
-          onChange={(inertia) => setWheel({ inertia })}
+          label="Weight that spins" value={wheelWeight(flywheel)} min={0.5} max={10} step={0.1} precision={1} unit="kg"
+          hint={`The wheels and all else on their axle. A guess is fine: it hardly changes the best rate of fire. Every ball takes ${(dropPerBall(flywheel, ballMass) * 100).toFixed(0)}% of its speed.`}
+          onChange={(weight) => setWheel({ inertia: inertiaOf(weight, flywheel.wheelRadius) })}
         />
         <ControlSlider label="Supply limit" value={flywheel.supplyLimit} min={10} max={120} step={5} unit="A" onChange={(supplyLimit) => setWheel({ supplyLimit })} />
         <ControlSlider label="Stator limit" value={flywheel.statorLimit} min={10} max={240} step={5} unit="A" onChange={(statorLimit) => setWheel({ statorLimit })} />

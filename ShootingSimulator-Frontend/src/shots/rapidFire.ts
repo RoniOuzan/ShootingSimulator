@@ -33,7 +33,7 @@ export interface RapidFire {
   flywheel: Flywheel;
 }
 
-/** Last year's shooter. Its inertia and push are guesses. */
+/** Last year's shooter. The inertia is what its feedforward (kA) says; the push is a guess. */
 export const DEFAULT_RAPID_FIRE: RapidFire = {
   ballsPerSecond: 12,
   balls: 25,
@@ -42,7 +42,7 @@ export const DEFAULT_RAPID_FIRE: RapidFire = {
     motors: 2,
     gearRatio: 1.22,
     wheelRadius: 0.051,
-    inertia: 0.004,
+    inertia: 0.0056,
     supplyLimit: 60,
     statorLimit: 120,
     push: 0.5,
@@ -53,6 +53,10 @@ export const DEFAULT_RAPID_FIRE: RapidFire = {
 /** How fast a calibrated shooter shoots for its wheel speed, in the middle of the hood angles it was measured at. */
 export const averageEfficiency = (m: ExportMechanism) =>
   m.efficiencyAtRef + m.efficiencyPerHoodDegree * ((m.minHood + m.maxHood) / 2 - m.hoodRef);
+
+/** What the wheel would weigh if it were solid: easier to know than its inertia, and close enough. */
+export const wheelWeight = ({ inertia, wheelRadius }: Flywheel) => (2 * inertia) / wheelRadius ** 2;
+export const inertiaOf = (weight: number, wheelRadius: number) => (weight * wheelRadius ** 2) / 2;
 
 /** The share of its speed the wheel loses to one ball. The same as Flywheel.drop in the backend. */
 export const dropPerBall = ({ efficiency, wheelRadius, inertia }: Flywheel, ballMass: number) =>

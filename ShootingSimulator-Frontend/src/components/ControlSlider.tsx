@@ -15,7 +15,7 @@ interface ControlSliderProps {
   hint?: string;
 }
 
-const format = (v: number, precision: number) => v.toFixed(precision).replace(/\.?0+$/, '');
+const format = (v: number, precision: number) => String(+v.toFixed(precision));
 
 export default function ControlSlider({
   label,
