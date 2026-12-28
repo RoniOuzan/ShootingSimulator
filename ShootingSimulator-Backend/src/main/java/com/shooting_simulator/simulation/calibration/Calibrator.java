@@ -17,6 +17,7 @@ import com.shooting_simulator.util.Parallel;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.function.ToDoubleFunction;
 
@@ -57,6 +58,9 @@ public class Calibrator {
 
     /** Below this hood-angle spread (degrees, standard deviation) the shots give one eta, not a line. */
     private static final double MIN_HOOD_SPREAD = 1.0;
+
+    /** Shots this close to each other (degrees of hood, share of the wheel speed, m/s of driving) had the same setting. */
+    private static final double SAME_HOOD = 1, SAME_WHEEL = 0.03, SAME_DRIVING = 0.25;
 
     private final double shooterHeight;
     private final double landingHeight;
@@ -117,8 +121,11 @@ public class Calibrator {
 
     /** Where this shot crosses the landing height at the given exit speed, relative to the mark (m), or NaN. */
     double landing(CalibrationShot shot, double exitSpeed, PhysicalValues flight) {
-        Sample hit = solver(shot, flight, 0)
-                .simulateHit(exitSpeed, Rotation2d.fromDegrees(this.mechanism.pitch(shot.hood())), false, false);
+        return landing(shot, this.mechanism.pitch(shot.hood()), exitSpeed, flight);
+    }
+
+    private double landing(CalibrationShot shot, double pitch, double exitSpeed, PhysicalValues flight) {
+        Sample hit = solver(shot, flight, 0).simulateHit(exitSpeed, Rotation2d.fromDegrees(pitch), false, false);
         return hit == null ? Double.NaN : hit.getPosition().getX();
     }
 
@@ -218,7 +225,7 @@ public class Calibrator {
      */
     public record CalibrationResult(Determination drag, Determination lift, String shape, Mechanism mechanism, EtaLine eta, double minHood, double maxHood,
                                     double etaAtMinHood, double etaAtMaxHood, double rms, int explainedShots,
-                                    List<ShotResult> shots, SpeedCheck speedCheck) {
+                                    List<ShotResult> shots, SpeedCheck speedCheck, ShooterErrors errors) {
     }
 
     public CalibrationResult calibrate(boolean fitDrag, boolean fitLift) {
@@ -266,7 +273,7 @@ public class Calibrator {
             CalibrationResult refit = calibrate(!dragUnknown, !liftUnknown);
             return new CalibrationResult(dragUnknown ? drag : refit.drag(), liftUnknown ? lift : refit.lift(),
                     refit.shape(), refit.mechanism(), refit.eta(), refit.minHood(), refit.maxHood(), refit.etaAtMinHood(), refit.etaAtMaxHood(),
-                    refit.rms(), refit.explainedShots(), refit.shots(), refit.speedCheck());
+                    refit.rms(), refit.explainedShots(), refit.shots(), refit.speedCheck(), refit.errors());
         }
 
         Fit chosen = drag.value() == best.drag() && lift.value() == best.lift() ? best : fit(drag.value(), lift.value());
@@ -325,7 +332,55 @@ public class Calibrator {
         EtaLine line = fit.line() != null ? fit.line() : new EtaLine(0, 0, 0);
         return new CalibrationResult(drag, lift, this.shape.name(), this.mechanism, line, minHood, maxHood,
                 orZero(line.at(minHood)), orZero(line.at(maxHood)),
-                explained == 0 ? 0 : Math.sqrt(sumSq / explained), explained, shotResults, speedCheck(fit));
+                explained == 0 ? 0 : Math.sqrt(sumSq / explained), explained, shotResults, speedCheck(fit), ShooterErrors.of(sameSettings(fit)));
+    }
+
+    /** The shots that were fired more than once with the same setting, and how far those landed apart. */
+    private List<ShooterErrors.Group> sameSettings(Fit fit) {
+        List<List<Integer>> settings = new ArrayList<>();
+        for (int i = 0; i < this.shots.size(); i++) {
+            if (Double.isNaN(fit.exitSpeeds()[i])) continue;
+            CalibrationShot shot = this.shots.get(i);
+            List<Integer> same = settings.stream().filter(setting -> isSameSetting(this.shots.get(setting.get(0)), shot)).findFirst().orElse(null);
+            if (same == null) settings.add(same = new ArrayList<>());
+            same.add(i);
+        }
+        return settings.stream().filter(setting -> setting.size() > 1).map(setting -> group(setting, fit)).filter(Objects::nonNull).toList();
+    }
+
+    private static boolean isSameSetting(CalibrationShot a, CalibrationShot b) {
+        return Math.abs(a.hood() - b.hood()) <= SAME_HOOD && Math.abs(a.wheelSpeed() / b.wheelSpeed() - 1) <= SAME_WHEEL
+                && Math.abs(a.radialVelocity() - b.radialVelocity()) <= SAME_DRIVING;
+    }
+
+    /** Null if a shot next to these never comes down where they were measured. */
+    private ShooterErrors.Group group(List<Integer> setting, Fit fit) {
+        int n = setting.size();
+        double hood = 0, wheel = 0, driving = 0, exitSpeed = 0;
+        for (int i : setting) {
+            CalibrationShot shot = this.shots.get(i);
+            hood += shot.hood() / n;
+            wheel += shot.wheelSpeed() / n;
+            driving += shot.radialVelocity() / n;
+            exitSpeed += fit.exitSpeeds()[i] / n;
+        }
+        PhysicalValues flight = flight(fit.drag(), fit.lift());
+        CalibrationShot middle = new CalibrationShot(1, driving, hood, wheel, 0);
+        double pitch = this.mechanism.pitch(hood), h = 0.02;
+        double perDegree = (landing(middle, pitch + h, exitSpeed, flight) - landing(middle, pitch - h, exitSpeed, flight)) / (2 * h);
+        double perSpeed = (landing(middle, pitch, exitSpeed + h, flight) - landing(middle, pitch, exitSpeed - h, flight)) / (2 * h);
+        double perDriving = (landing(new CalibrationShot(1, driving + h, hood, wheel, 0), pitch, exitSpeed, flight)
+                - landing(new CalibrationShot(1, driving - h, hood, wheel, 0), pitch, exitSpeed, flight)) / (2 * h);
+        if (!Double.isFinite(perDegree) || !Double.isFinite(perSpeed) || !Double.isFinite(perDriving)) return null;
+
+        // How far each ball flew, less what the robot saw was different about its shot
+        double[] flown = new double[n];
+        for (int k = 0; k < n; k++) {
+            CalibrationShot shot = this.shots.get(setting.get(k));
+            flown[k] = shot.distance() + shot.miss() - perDegree * (this.mechanism.pitch(shot.hood()) - pitch)
+                    - perSpeed * exitSpeed * (shot.wheelSpeed() / wheel - 1) - perDriving * (shot.radialVelocity() - driving);
+        }
+        return ShooterErrors.group(flown, perDegree, perSpeed * exitSpeed / PhysicalValues.ERROR_SPEED);
     }
 
     /**

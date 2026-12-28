@@ -60,6 +60,24 @@ export interface ShotResult {
   residual: number | null;
 }
 
+/** One standard deviation. low to high holds the real error 8 times out of 10; if it is not known, only that it is below high. */
+export interface ErrorEstimate {
+  value: number;
+  low: number;
+  high: number;
+  isKnown: boolean;
+}
+
+/** How much the balls of one and the same setting differ. */
+export interface ShooterErrors {
+  /** Degrees. */
+  pitch: ErrorEstimate;
+  /** m/s, for a shot of 8 m/s. */
+  speed: ErrorEstimate;
+  /** How many shots had another one with the same setting. */
+  shots: number;
+}
+
 export interface CalibrationResult {
   drag: Determination;
   /** The lift is the spin (rps per m/s) for a BALL, otherwise the lift coefficient. */
@@ -83,6 +101,8 @@ export interface CalibrationResult {
     scatterPercent: number | null;
     message: string;
   };
+  /** Null when too few shots were fired with the same setting. */
+  errors: ShooterErrors | null;
 }
 
 export interface CalibrationReply {
