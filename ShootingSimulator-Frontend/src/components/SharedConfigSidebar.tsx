@@ -15,6 +15,7 @@ import { gamePieceOf } from "../gamePieces";
 import GamePieces from "./GamePieces";
 import SettingsLinkButtons from "../share/SettingsLinkButtons";
 import { Close, Edit, PanelLeft, Reset } from "./Icons";
+import { PHONE, useMediaQuery } from "../hooks/useMediaQuery";
 
 interface Props {
   config: SharedConfig;
@@ -115,6 +116,7 @@ export default function SharedConfigSidebar({
   } = config;
 
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const isPhone = useMediaQuery(PHONE);
 
   const handlePresetChange = (preset: CostPreset) => {
     if (preset === "CUSTOM") {
@@ -159,19 +161,23 @@ export default function SharedConfigSidebar({
       )}
       <aside
         className={`shared-sidebar ${isCollapsed ? "collapsed" : ""}`}
-        aria-label="Simulation configuration"
+        aria-label="Settings"
       >
         <div className="sidebar-header">
-          <h2 className="sidebar-title">Configuration</h2>
-          <button
-            className="icon-btn collapse-toggle"
-            onClick={onToggleCollapse}
-            title={isCollapsed ? "Show configuration" : "Hide configuration"}
-            aria-label={isCollapsed ? "Show configuration" : "Hide configuration"}
-            aria-expanded={!isCollapsed}
-          >
-            <PanelLeft />
-          </button>
+          <h2 className="sidebar-title">Settings</h2>
+          {isPhone ? (
+            <button className="settings-done" onClick={onToggleCollapse}>Done</button>
+          ) : (
+            <button
+              className="icon-btn collapse-toggle"
+              onClick={onToggleCollapse}
+              title={isCollapsed ? "Show settings" : "Hide settings"}
+              aria-label={isCollapsed ? "Show settings" : "Hide settings"}
+              aria-expanded={!isCollapsed}
+            >
+              <PanelLeft />
+            </button>
+          )}
         </div>
 
         <div className="sidebar-content" inert={isCollapsed}>
@@ -246,7 +252,7 @@ export default function SharedConfigSidebar({
               unit="m"
               onChange={(v) => updateConfig("target", { radius: v })}
             />
-            <div className="card-row">
+            <div className="card-row long-names">
               <ControlSlider
                 label="Min entry angle"
                 value={target.minHitAngle}
@@ -610,7 +616,7 @@ export default function SharedConfigSidebar({
           <button
             className="reset-config-btn"
             onClick={() => {
-              if (confirm("Reset every configuration value to its default? This can't be undone.")) {
+              if (confirm("Reset every setting to its default? This can't be undone.")) {
                 localStorage.removeItem("sharedConfig");
                 window.location.reload();
               }

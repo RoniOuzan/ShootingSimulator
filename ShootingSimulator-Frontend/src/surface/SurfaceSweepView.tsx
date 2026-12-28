@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import ControlSlider from "../components/ControlSlider";
 import ProgressOverlay from "../components/ProgressOverlay";
 import { usePersistedState } from "../hooks/usePersistedState";
+import { useScrollToProgress } from "../hooks/useScrollToResult";
 import type { SharedConfig, SimulationType } from "../types";
 import CodeExporter, {
   type ModelState,
@@ -519,6 +520,7 @@ export default function SurfaceSweepView({
     };
   }, [exportDataset, models, sharedConfig.hardware, boundaryKey]);
 
+  const [resultRef, scrollToProgress] = useScrollToProgress();
   const handleCalculate = () => {
     if (!isConnected || isCalculating) return;
     sendMessage(
@@ -537,6 +539,7 @@ export default function SurfaceSweepView({
       },
       true
     );
+    scrollToProgress();
   };
 
   const distPoints = Math.max(0, Math.floor((maxDist - minDist) / distStep + 1e-9) + 1);
@@ -566,7 +569,7 @@ export default function SurfaceSweepView({
           </button>
         </div>
 
-        <div className="charts-content">
+        <div className="charts-content" ref={resultRef}>
           {isCalculating && (
             <ProgressOverlay
               progress={calcProgress}

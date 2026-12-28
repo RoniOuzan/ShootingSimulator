@@ -27,8 +27,10 @@
     transform var(--dur-fast) ease;
 }
 
-.game-piece:hover {
-  background: var(--bg-hover);
+@media (hover: hover) {
+  .game-piece:hover {
+    background: var(--bg-hover);
+  }
 }
 
 .game-piece:active {
@@ -37,7 +39,7 @@
 
 .game-piece-year {
   color: var(--text-tertiary);
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-size: 0.72rem;
 }
 
@@ -83,8 +85,10 @@ input.game-piece.new {
   cursor: pointer;
 }
 
-.text-btn:hover {
-  color: var(--status-bad);
+@media (hover: hover) {
+  .text-btn:hover {
+    color: var(--status-bad);
+  }
 }
 
 @media (pointer: coarse) {

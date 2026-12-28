@@ -164,9 +164,9 @@ export default function CalibrationResults({
           </button>
           <span className="hint">
             {!sameShape
-              ? `Fitted for a ${result.shape.toLowerCase()}, but the sidebar now has a ${aerodynamics.shape.toLowerCase()}. Calibrate again to use it.`
+              ? `Fitted for a ${result.shape.toLowerCase()}, but Settings now has a ${aerodynamics.shape.toLowerCase()}. Calibrate again to use it.`
               : hasChanges
-                ? `Sets ${changeNames.join(" and ")} in the sidebar. Re-export afterwards.`
+                ? `Sets ${changeNames.join(" and ")} in Settings. Re-export afterwards.`
                 : "Values marked “not enough data” are never applied."}
           </span>
         </div>

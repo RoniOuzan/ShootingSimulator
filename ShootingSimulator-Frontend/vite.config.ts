@@ -23,7 +23,7 @@ function phone(): Plugin {
     transformIndexHtml: () => [
       { tag: 'link', attrs: { rel: 'manifest', href: './manifest.webmanifest' }, injectTo: 'head' },
       { tag: 'link', attrs: { rel: 'apple-touch-icon', href: './icon-192.png' }, injectTo: 'head' },
-      { tag: 'meta', attrs: { name: 'theme-color', content: '#121211' }, injectTo: 'head' },
+      { tag: 'meta', attrs: { name: 'theme-color', content: '#0b0b0a' }, injectTo: 'head' },
     ],
     configureServer(server) {
       server.middlewares.use((request, response, next) => {

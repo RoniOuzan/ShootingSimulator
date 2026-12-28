@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { usePersistedState } from "../hooks/usePersistedState";
+import { useScrollToResult } from "../hooks/useScrollToResult";
 import Section from "../components/Section";
 import { Play } from "../components/Icons";
 import { liftFromSpin, liftValueOf, type SharedConfig } from "../types";
@@ -57,8 +58,10 @@ export default function CalibrationView({
   const resultMatches = result != null && !isCalculating && result.shots.length === shots.length && fittedShots === JSON.stringify(shots);
   const resultOfRow = new Map(resultMatches ? rowIds.map((id, i) => [id, result.shots[i]]) : []);
 
+  const [resultRef, expectResult] = useScrollToResult(reply);
   const run = () => {
     if (!isConnected || isCalculating || problem) return;
+    expectResult();
     setFittedShots(JSON.stringify(shots));
     sendMessage(
       {
@@ -108,7 +111,7 @@ export default function CalibrationView({
         <Section id="calibration_guide" title="How to calibrate" summary="what to shoot and what to write down" defaultOpen>
           <ol className="calib-guide">
             <li>
-              <b>Measure what needs no tuning</b> and set it in the sidebar: projectile mass and size, shooter exit
+              <b>Measure what needs no tuning</b> and set it in Settings: projectile mass and size, shooter exit
               height, hood and flywheel limits.
             </li>
             <li>
@@ -118,7 +121,7 @@ export default function CalibrationView({
             <li>
               <b>Put a mark on the floor</b> at a known distance from the shooter, under the target or on its own.
               Film each shot from the side so you can see where it crossed the target's height, or measure where
-              it first touches the floor (then choose “Floor” on the right).
+              it first touches the floor (then choose “Floor” as where you measured).
             </li>
             <li>
               <b>Standing shots:</b> 2 shots at each of 3–4 hood angles, from different distances. They give the
@@ -144,32 +147,34 @@ export default function CalibrationView({
 
         <ShotTable rows={rows} setRows={setRows} onLoadExample={loadExample} resultOfRow={resultOfRow} />
 
-        {withoutLanding > 0 && (
-          <p className="hint">
-            {withoutLanding === 1 ? "1 shot has no landing filled in and is left out." : `${withoutLanding} shots have no landing filled in and are left out.`}
-          </p>
-        )}
-        {problem && rows.length > 0 && <p className="calib-problem">{problem}</p>}
-        {reply?.error && <p className="calib-problem">The solver could not calibrate: {reply.error}</p>}
+        <div className="result-block" ref={resultRef}>
+          {withoutLanding > 0 && (
+            <p className="hint">
+              {withoutLanding === 1 ? "1 shot has no landing filled in and is left out." : `${withoutLanding} shots have no landing filled in and are left out.`}
+            </p>
+          )}
+          {problem && rows.length > 0 && <p className="calib-problem">{problem}</p>}
+          {reply?.error && <p className="calib-problem">The solver could not calibrate: {reply.error}</p>}
 
-        {result && resultMatches ? (
-          <CalibrationResults
-            result={result}
-            shots={shots}
-            aerodynamics={sharedConfig.aerodynamics}
-            onApply={(values) => updateConfig("aerodynamics", values)}
-            currentMechanism={mechanism}
-            exportMechanism={exportMechanism}
-            onUseInExport={onUseInExport}
-          />
-        ) : (
-          !problem && !reply?.error && (
-            <div className="empty-state boxed calib-empty">
-              <strong>{isCalculating ? "Fitting…" : result ? "Shots changed since the last fit" : "Not calibrated yet"}</strong>
-              {!isCalculating && `Press Calibrate to fit ${shots.length === 1 ? "this shot" : `these ${shots.length} shots`}.`}
-            </div>
-          )
-        )}
+          {result && resultMatches ? (
+            <CalibrationResults
+              result={result}
+              shots={shots}
+              aerodynamics={sharedConfig.aerodynamics}
+              onApply={(values) => updateConfig("aerodynamics", values)}
+              currentMechanism={mechanism}
+              exportMechanism={exportMechanism}
+              onUseInExport={onUseInExport}
+            />
+          ) : (
+            !problem && !reply?.error && (
+              <div className="empty-state boxed calib-empty">
+                <strong>{isCalculating ? "Fitting…" : result ? "Shots changed since the last fit" : "Not calibrated yet"}</strong>
+                {!isCalculating && `Press Calibrate to fit ${shots.length === 1 ? "this shot" : `these ${shots.length} shots`}.`}
+              </div>
+            )
+          )}
+        </div>
       </div>
 
       <aside className="tab-sidebar" aria-label="Calibration settings">
@@ -238,7 +243,7 @@ export default function CalibrationView({
             <input type="checkbox" checked={fitLift} onChange={(e) => setFitLift(e.target.checked)} />
             Lift <span className="hint">now {spinLift ? "spin" : "lift coeff."} {liftValueOf(sharedConfig.aerodynamics)}</span>
           </label>
-          <p className="hint">The wheel efficiency is always fitted. Unticked values stay as they are in the sidebar.</p>
+          <p className="hint">The wheel efficiency is always fitted. Unticked values stay as they are in Settings.</p>
         </div>
 
         <div className="sweep-info">
@@ -251,7 +256,7 @@ export default function CalibrationView({
           {shots.length > 0 && new Set(shots.map((s) => Math.round(s.hood))).size < 3 && (
             <p className="hint warn">Use 3 or more hood angles to see how the efficiency changes.</p>
           )}
-          <p className="hint">Uses the sidebar's shooter height, projectile and target.</p>
+          <p className="hint">Uses the shooter height, projectile and target from Settings.</p>
         </div>
       </aside>
     </div>

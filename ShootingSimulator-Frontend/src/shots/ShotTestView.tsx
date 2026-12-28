@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import DistanceSlider from "../components/DistanceSlider";
 import { Play, Reset } from "../components/Icons";
 import { usePersistedState } from "../hooks/usePersistedState";
+import { useScrollToResult } from "../hooks/useScrollToResult";
 import type { SharedConfig } from "../types";
 import ShotPanel from "./ShotPanel";
 import {
@@ -34,8 +35,10 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
   const settings = JSON.stringify({ ...sharedConfig, initialX } satisfies ShotSettings);
   const isStale = results != null && results.settings !== settings;
 
+  const [resultRef, expectResult] = useScrollToResult(results);
   const fire = () => {
     if (!isConnected || isCalculating) return;
+    expectResult();
     sendMessage(
       {
         type: "shotTest",
@@ -68,14 +71,16 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
           </button>
         </div>
 
-        {results ? (
-          <Playback results={results} isStale={isStale} autoplay={results.receivedAt > openedAt} />
-        ) : (
-          <div className="empty-state boxed">
-            <strong>No shots fired yet</strong>
-            Press Fire to see how often Centre and Optimal miss from {+Math.abs(initialX - sharedConfig.target.center.x).toFixed(2)} m.
-          </div>
-        )}
+        <div className="result-block" ref={resultRef}>
+          {results ? (
+            <Playback results={results} isStale={isStale} autoplay={results.receivedAt > openedAt} />
+          ) : (
+            <div className="empty-state boxed">
+              <strong>No shots fired yet</strong>
+              Press Fire to see how often Centre and Optimal miss from {+Math.abs(initialX - sharedConfig.target.center.x).toFixed(2)} m.
+            </div>
+          )}
+        </div>
       </div>
 
       <aside className="tab-sidebar" aria-label="Shot test settings">
@@ -92,7 +97,7 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
           </div>
         </div>
 
-        <div className="tab-config-card">
+        <div className="tab-config-card distance-card">
           <h3>Shooter distance</h3>
           <DistanceSlider initialX={initialX} setInitialX={setInitialX} />
         </div>
@@ -102,7 +107,7 @@ export default function ShotTestView({ isConnected, isCalculating, results, send
             Typical error <span className="big">{angleError}°</span> and <span className="big">{velocityError} m/s</span>
           </p>
           <p className="hint">
-            Both modes get the same random errors. Change their size under "Expected mechanism error" in the left sidebar.
+            Both modes get the same random errors. Change their size under "Expected mechanism error" in Settings.
           </p>
         </div>
       </aside>

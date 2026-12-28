@@ -78,8 +78,10 @@
     color var(--dur-fast) ease;
 }
 
-.tab-btn:hover:not(.active) {
-  color: var(--text-primary);
+@media (hover: hover) {
+  .tab-btn:hover:not(.active) {
+    color: var(--text-primary);
+  }
 }
 
 .tab-btn.active {
@@ -110,8 +112,10 @@
     transform var(--dur-fast) ease;
 }
 
-.copy-btn:hover {
-  background: var(--accent-hover);
+@media (hover: hover) {
+  .copy-btn:hover {
+    background: var(--accent-hover);
+  }
 }
 
 .copy-btn:active {
@@ -135,4 +139,47 @@
   height: 380px;
   font-family: var(--font-mono);
   tab-size: 4;
+}
+
+@media (max-width: 700px) {
+  .code-exporter-wrapper {
+    margin-bottom: 12px;
+    border: none;
+  }
+
+  /* One row of files that slides sideways */
+  .exporter-tabs {
+    flex-wrap: nowrap;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tab-btn {
+    flex-shrink: 0;
+    height: 38px;
+  }
+
+  .tab-btn.active {
+    background: #45453e;
+    color: var(--text-primary);
+    box-shadow: none;
+  }
+
+  .exporter-actions {
+    width: 100%;
+    margin: 0;
+  }
+
+  .copy-btn {
+    flex: 1;
+    justify-content: center;
+    height: 40px;
+    font-size: 0.88rem;
+  }
+
+  .code-display {
+    height: 300px;
+    font-size: 0.72rem;
+  }
 }

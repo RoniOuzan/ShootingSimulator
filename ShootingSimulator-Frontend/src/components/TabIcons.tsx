@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-// One family for the phone's tabs: 24 px, the same line weight, and about the same visual size. The closed shapes take
+// One family for the phone's tabs and header: 24 px, the same line weight, and about the same visual size. The closed shapes take
 // --icon-fill, which the bar sets on the selected tab.
 function Icon({ children }: { children: ReactNode }) {
   return (
@@ -73,6 +73,14 @@ export const SurfaceIcon = () => (
   <Icon>
     <path d="M12 3.8l8.5 4.6-8.5 4.6-8.5-4.6z" fill={FILL} />
     <path d="M3.5 12.4l8.5 4.6 8.5-4.6M3.5 16.4L12 21l8.5-4.6" />
+  </Icon>
+);
+
+/** A gear. */
+export const SettingsIcon = () => (
+  <Icon>
+    <path d="M10.2 5.3L10.5 3L13.5 3L13.8 5.3L15.5 6L17.3 4.6L19.4 6.7L18 8.6L18.7 10.2L21 10.5L21 13.5L18.7 13.8L18 15.4L19.4 17.3L17.3 19.4L15.5 18L13.8 18.7L13.5 21L10.5 21L10.2 18.7L8.6 18L6.7 19.4L4.6 17.3L6 15.4L5.3 13.8L3 13.5L3 10.5L5.3 10.2L6 8.6L4.6 6.7L6.7 4.6L8.5 6z" />
+    <circle cx="12" cy="12" r="3" />
   </Icon>
 );
 

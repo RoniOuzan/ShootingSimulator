@@ -5,6 +5,7 @@ import {
   type ValidationResult, 
   type RegimeValidation, 
 } from "./SurfaceSweepView";
+import { PHONE, useMediaQuery } from "../hooks/useMediaQuery";
 import { getQualityColor, SHOT_ONLY_KEYS, TARGET_VARIABLES, VAR_KEYS } from "./shooterConfig";
 
 interface SurfaceSweepChartsProps {
@@ -25,7 +26,7 @@ interface SurfaceSweepChartsProps {
 
 const Plot = (PlotlyComponent as any).default || PlotlyComponent;
 
-const makeScene = (zTitle: string): Partial<Plotly.Scene> => ({
+const makeScene = (zTitle: string, isPhone: boolean): Partial<Plotly.Scene> => ({
   xaxis: {
     title: { text: "Distance (m)" },
     gridcolor: "rgba(255,252,235,0.08)",
@@ -47,7 +48,8 @@ const makeScene = (zTitle: string): Partial<Plotly.Scene> => ({
     showbackground: true,
     tickfont: { color: "#a3a29a", size: 10 },
   },
-  camera: { eye: { x: 1.6, y: 1.6, z: 1.1 } },
+  // On a phone from further away, or its sides are cut off
+  camera: isPhone ? { eye: { x: 1.95, y: 1.95, z: 1.15 }, center: { x: 0, y: 0, z: -0.2 } } : { eye: { x: 1.6, y: 1.6, z: 1.1 } },
 });
 
 const baseLayout: Partial<Plotly.Layout> = {
@@ -112,12 +114,13 @@ export default function SurfaceSweepCharts({
   children,
 }: SurfaceSweepChartsProps) {
   const { distances, radialVels, angleMatrix, velocityMatrix } = data;
+  const isPhone = useMediaQuery(PHONE);
 
   if (!distances || !radialVels || !angleMatrix || !velocityMatrix) {
     return (
       <div className="empty-state boxed">
         <strong>No surface yet</strong>
-        Pick the distance and radial velocity ranges on the right, then press Generate surface.
+        Pick the distance and radial velocity ranges, then press Generate surface.
       </div>
     );
   }
@@ -233,15 +236,23 @@ export default function SurfaceSweepCharts({
                     type: "surface",
                     colorscale: hasGrey ? ERROR_COLORS_WITH_GREY : ERROR_COLORS,
                     name: "Simulated",
-                    colorbar: { title: { text: `Error (${config.unit})`, side: "right" }, thickness: 12, len: 0.7, tickfont: { color: "#a3a29a", size: 10 } },
+                    colorbar: {
+                      title: { text: `Error (${config.unit})`, side: isPhone ? "top" : "right" }, thickness: 12, len: 0.7, tickfont: { color: "#a3a29a", size: 10 },
+                      // Under the graph, which needs the whole width
+                      ...(isPhone && { orientation: "h", x: 0.5, y: 0, yanchor: "top", thickness: 8, len: 0.9 }),
+                    },
                     hovertemplate: "%{text}<extra></extra>",
                   },
                   ...(values?.[key] ? [polynomialSurfaceTrace(values[key], "Polynomial", regimeMatrix)] : []),
                 ]}
-                layout={{ ...baseLayout, scene: makeScene(`${config.name} (${config.unit})`) }}
-                config={plotConfig}
+                layout={{
+                  ...baseLayout,
+                  ...(isPhone && { font: { ...baseLayout.font, family: "system-ui, sans-serif" }, margin: { l: 0, r: 0, b: 50, t: 0 } }),
+                  scene: makeScene(`${config.name} (${config.unit})`, isPhone),
+                }}
+                config={isPhone ? { ...plotConfig, displayModeBar: false } : plotConfig}
                 useResizeHandler
-                style={{ width: "100%", flex: 1, minHeight: 560 }}
+                style={{ width: "100%", flex: 1, minHeight: isPhone ? 380 : 560 }}
               />
             </section>
           );

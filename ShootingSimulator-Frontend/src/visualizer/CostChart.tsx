@@ -54,7 +54,7 @@ export default function CostChart({
             domain={[minAngle, maxAngle]} tickCount={10} 
           />
 
-          <YAxis yAxisId="left" {...axisProps} orientation="left" allowDataOverflow={false} />
+          <YAxis yAxisId="left" {...axisProps} orientation="left" domain={["auto", "auto"]} />
           
           <Tooltip content={tooltip} cursor={{ stroke: CHART.axis }} />
           <Legend wrapperStyle={legendStyle} iconType="plainline" />

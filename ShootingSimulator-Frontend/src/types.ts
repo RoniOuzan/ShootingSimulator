@@ -198,6 +198,10 @@ export const parseVelocityVector = (
   return { angle, velocity };
 };
 
+/** The path up to where it passes the target. */
+export const untilTarget = (t: Trajectory): Trajectory =>
+  t.hitSample ? { ...t, samples: [...t.samples.filter((s) => s.time < t.hitSample!.time), t.hitSample] } : t;
+
 export type SimulationType = "CENTER" | "OPTIMAL";
 
 export type ResolutionMode = "FAST" | "BALANCED" | "ACCURATE" | "ORBIT";
