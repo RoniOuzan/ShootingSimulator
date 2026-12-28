@@ -1,10 +1,11 @@
 import { useState } from "react";
 import ControlSlider from "../components/ControlSlider";
+import { ChevronDown, Minus, Plus } from "../components/Icons";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
 import { usePersistedState } from "../hooks/usePersistedState";
 import { useBestShot } from "../solver/useNewestAnswer";
 import { toHoodAndWheel, type ExportMechanism } from "../surface/mechanismExport";
-import { parseVelocityVector, type SharedConfig, type SimulationType, type SolvedShot, type Trajectory } from "../types";
+import { parseVelocityVector, untilTarget, type SharedConfig, type SimulationType, type SolvedShot, type Trajectory } from "../types";
 import { TouchHint } from "../visualizer/CanvasHints";
 import { TrajectoryCanvas } from "../visualizer/TrajectoryCanvas";
 import "./QuickShot.css";
@@ -16,6 +17,8 @@ interface Props {
   sharedConfig: SharedConfig;
   updateConfig: <K extends keyof SharedConfig>(section: K, updates: Partial<SharedConfig[K]>) => void;
   mechanism: ExportMechanism | null;
+  /** Where the settings are not already beside this tab. */
+  onOpenSettings?: () => void;
 }
 
 const MIN_DISTANCE = 0.5;
@@ -27,7 +30,7 @@ const SLIDER_STEP = 0.05;
 const clampDistance = (d: number) => Math.round(Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, d)) * 100) / 100;
 
 /** How to shoot from one distance: the numbers to set the shooter to, big enough to read at arm's length. */
-export default function QuickShotView({ isConnected, shots, sendMessage, sharedConfig, updateConfig, mechanism }: Props) {
+export default function QuickShotView({ isConnected, shots, sendMessage, sharedConfig, updateConfig, mechanism, onOpenSettings }: Props) {
   // The same place and aim mode as the other tabs
   const [initialX, setInitialX] = usePersistedState("traj_initialX", -4.0);
   const [simulationType, setSimulationType] = usePersistedState<SimulationType>("sweep_simulationType", "CENTER");
@@ -57,11 +60,11 @@ export default function QuickShotView({ isConnected, shots, sendMessage, sharedC
         <section className="quick-card">
           <div className="quick-stepper">
             <button className="quick-step" onClick={() => setDistance(distance - STEP)} disabled={distance <= MIN_DISTANCE} aria-label="Closer">
-              −
+              <Minus size={22} />
             </button>
             <DistanceInput distance={distance} onChange={setDistance} />
             <button className="quick-step" onClick={() => setDistance(distance + STEP)} disabled={distance >= MAX_DISTANCE} aria-label="Farther">
-              +
+              <Plus size={22} />
             </button>
           </div>
           <input
@@ -92,18 +95,32 @@ export default function QuickShotView({ isConnected, shots, sendMessage, sharedC
             hint="Below zero is driving away from it."
             onChange={(radialVelocity) => updateConfig("origin", { radialVelocity })}
           />
+          {onOpenSettings && (
+            <button className="quick-settings" onClick={onOpenSettings}>
+              <span>
+                Shooter and target
+                <small>
+                  {hardware.minAngle}–{hardware.maxAngle}°, {hardware.minVel}–{hardware.maxVel} m/s, from {origin.initialY} m up to {target.center.y} m
+                </small>
+              </span>
+              <ChevronDown />
+            </button>
+          )}
         </section>
       </div>
 
       <div className="quick-column">
-        <section className="view-panel flush canvas">
+        <section className="view-panel flush canvas quick-field">
           <div className="canvas-frame quick-canvas">
             <TrajectoryCanvas
               initialX={-distance}
               setInitialX={(x) => setDistance(Math.abs(x))}
               sharedConfig={sharedConfig}
               updateConfig={updateConfig}
-              trajectoryGroups={[{ trajectories: best ? [best] : [], color: "#f5d409", lineWidth: 3 }]}
+              trajectoryGroups={[
+                { trajectories: best ? [best] : [], color: "rgba(245, 212, 9, 0.25)", lineWidth: 3 },
+                { trajectories: best ? [untilTarget(best)] : [], color: "#f5d409", lineWidth: 3.5 },
+              ]}
               bestTrajectory={best}
               isLockedY
               isLockedOriginX={false}
@@ -113,8 +130,12 @@ export default function QuickShotView({ isConnected, shots, sendMessage, sharedC
         </section>
         <p className="quick-setup">
           <TouchHint canMoveTarget={false} />{" "}
-          Target {target.center.y} m high, shooter {origin.initialY} m high, pitch {hardware.minAngle}–{hardware.maxAngle}°,
-          exit speed {hardware.minVel}–{hardware.maxVel} m/s. Change these in Settings.
+          {!onOpenSettings && (
+            <>
+              Target {target.center.y} m high, shooter {origin.initialY} m high, pitch {hardware.minAngle}–{hardware.maxAngle}°,
+              exit speed {hardware.minVel}–{hardware.maxVel} m/s. Change these in Settings.
+            </>
+          )}
         </p>
       </div>
     </div>
@@ -166,7 +187,7 @@ function Stat({ label, value, unit }: { label: string; value: string; unit: stri
       <span className="stat-label">{label}</span>
       <span className="stat-value">
         {value}
-        <small>{unit}</small>
+        <small className={unit === "°" ? "degree" : undefined}>{unit}</small>
       </span>
     </div>
   );

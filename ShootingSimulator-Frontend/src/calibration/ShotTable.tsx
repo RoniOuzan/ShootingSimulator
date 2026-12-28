@@ -82,7 +82,7 @@ export default function ShotTable({ rows, setRows, onLoadExample, resultOfRow }:
   };
 
   return (
-    <section className="view-panel calib-panel">
+    <section className="view-panel calib-panel calib-shots">
       <header className="panel-header">
         <h3 className="panel-title">Shots</h3>
         <span className="panel-sub">{rows.length} logged</span>

@@ -59,7 +59,7 @@ export default function TrajectorySidebar({
                 <span className="stat-label">Pitch</span>
                 <span className="stat-value">
                   {parsedVelocity.angle.toFixed(2)}
-                  <small>°</small>
+                  <small className="degree">°</small>
                 </span>
               </div>
               <div className="stat">
@@ -70,7 +70,7 @@ export default function TrajectorySidebar({
                 </span>
               </div>
               {bestTrajectory.hitChance != null && (
-                <div className="stat" title="How often this shot goes in if pitch and velocity are each off by the expected mechanism error (one standard deviation)">
+                <div className="stat chance" title="How often this shot goes in if pitch and velocity are each off by the expected mechanism error (one standard deviation)">
                   <span className="stat-label">Chance to score</span>
                   <span className="stat-value">
                     {formatChance(bestTrajectory.hitChance)}
@@ -111,7 +111,7 @@ export default function TrajectorySidebar({
         </div>
       )}
 
-      <div className="tab-config-card">
+      <div className="tab-config-card distance-card">
         <h3>Shooter distance</h3>
         <DistanceSlider
           initialX={initialX}

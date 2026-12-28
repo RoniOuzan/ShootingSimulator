@@ -1,3 +1,4 @@
+import { PHONE, useMediaQuery } from "../hooks/useMediaQuery";
 import ControlSlider from "./ControlSlider";
 
 interface Props {
@@ -10,9 +11,11 @@ interface Props {
 
 /** The shooter's position, shown as how far it is from the target. */
 export default function DistanceSlider({ initialX, setInitialX, disabled, hint }: Props) {
+  // A phone leaves out the heading over it
+  const isPhone = useMediaQuery(PHONE);
   return (
     <ControlSlider
-      label="To the target"
+      label={isPhone ? "Distance to the target" : "To the target"}
       value={Math.abs(initialX)}
       min={0} max={20} step={0.05}
       unit="m"

@@ -43,6 +43,8 @@
   /* Type */
   --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+  /* Values. A phone has its own: phone.css */
+  --font-number: var(--font-mono);
 
   /* Shape */
   --radius-xs: 4px;
@@ -71,6 +73,8 @@ html,
 body {
   margin: 0;
   padding: 0;
+  /* Pulling down would reload the page, and lose a surface that took minutes */
+  overscroll-behavior: none;
 }
 
 body {
@@ -92,7 +96,7 @@ textarea {
   color: inherit;
 }
 
-button {
+html {
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -106,10 +110,13 @@ button {
   color: var(--text-primary);
 }
 
-.mono,
 code,
 pre {
   font-family: var(--font-mono);
+}
+
+.mono {
+  font-family: var(--font-number);
   font-variant-numeric: tabular-nums;
 }
 

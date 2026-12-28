@@ -4,10 +4,10 @@ import { useBestShot, useCharts } from "../solver/useNewestAnswer";
 import {
   DEFAULT_PITCH_PER_SPEED,
   parseVelocityVector,
+  untilTarget,
   type OptimalResults,
   type SharedConfig,
   type SolvedShot,
-  type Trajectory,
   type TrajectoryCouple,
 } from "../types";
 import { TrajectoryCanvas } from "../visualizer/TrajectoryCanvas";
@@ -31,10 +31,6 @@ interface Props {
 
 // About one path per degree: every solved pitch would fill the whole area
 const PATHS_SHOWN = 40;
-
-/** The path up to where it passes the target. */
-const untilTarget = (t: Trajectory): Trajectory =>
-  t.hitSample ? { ...t, samples: [...t.samples.filter((s) => s.time < t.hitSample!.time), t.hitSample] } : t;
 
 export default function OptimalShotView({
   isConnected,

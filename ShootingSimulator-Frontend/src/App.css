@@ -9,6 +9,8 @@
   height: 100vh;
   height: 100dvh;
   width: 100%;
+  /* Beside the camera of a phone that is held sideways */
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   background: var(--bg-base);
 }
 
@@ -87,12 +89,16 @@
   z-index: -1;
 }
 
-.nav-tab:hover {
-  color: var(--text-primary);
+@media (hover: hover) {
+  .nav-tab:hover {
+    color: var(--text-primary);
+  }
 }
 
-.nav-tab:hover::before {
-  opacity: 0.6;
+@media (hover: hover) {
+  .nav-tab:hover::before {
+    opacity: 0.6;
+  }
 }
 
 .nav-tab[aria-selected="true"] {
@@ -104,8 +110,10 @@
   transition: opacity var(--dur-fast) ease;
 }
 
-.nav:hover .nav-tab .kbd {
-  opacity: 1;
+@media (hover: hover) {
+  .nav:hover .nav-tab .kbd {
+    opacity: 1;
+  }
 }
 
 .nav-indicator {
@@ -146,7 +154,7 @@
 }
 
 .solve-time {
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-variant-numeric: tabular-nums;
   color: var(--text-tertiary);
   transition: color var(--dur-med) ease;
@@ -397,6 +405,13 @@
   min-height: 0;
 }
 
+.result-block {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+}
+
 /* ---------- Panels ---------- */
 .view-panel {
   flex-shrink: 0;
@@ -450,6 +465,10 @@
   position: absolute;
   top: 8px;
   right: 8px;
+}
+
+.canvas-tools,
+.zoom-buttons {
   display: flex;
   gap: 6px;
 }
@@ -620,7 +639,7 @@
 }
 
 .chart-tooltip-row b {
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-weight: 500;
   color: var(--text-value);
 }
@@ -647,8 +666,10 @@
     opacity var(--dur-fast) ease;
 }
 
-.calculate-btn:hover:not(:disabled) {
-  background: var(--accent-hover);
+@media (hover: hover) {
+  .calculate-btn:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
 }
 
 .calculate-btn:active:not(:disabled) {
@@ -683,9 +704,11 @@
     transform var(--dur-fast) ease;
 }
 
-.btn-secondary:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .btn-secondary:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
 }
 
 .btn-secondary:active {
@@ -708,9 +731,11 @@
     color var(--dur-fast) ease;
 }
 
-.icon-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .icon-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
 }
 
 /* ---------- Right-hand tab sidebar ---------- */
@@ -765,7 +790,7 @@
 }
 
 .sweep-info .big {
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   font-size: 0.95rem;
@@ -790,7 +815,7 @@
 }
 
 .regime-list b {
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-weight: 500;
   color: var(--text-value);
   text-align: right;
@@ -833,7 +858,7 @@
 }
 
 .stat-value {
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-variant-numeric: tabular-nums;
   font-size: 1.35rem;
   font-weight: 500;
@@ -873,7 +898,7 @@
 }
 
 .tol-table .v {
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -917,9 +942,11 @@
     transform var(--dur-fast) ease;
 }
 
-.lock-toggle:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .lock-toggle:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
 }
 
 .lock-toggle:active {
@@ -1022,8 +1049,10 @@
   transition: background-color var(--dur-fast) ease;
 }
 
-.accuracy-table tbody tr:hover {
-  background: rgba(255, 252, 235, 0.025);
+@media (hover: hover) {
+  .accuracy-table tbody tr:hover {
+    background: rgba(255, 252, 235, 0.025);
+  }
 }
 
 .accuracy-table .var-name {
@@ -1042,7 +1071,7 @@
 }
 
 .accuracy-table .cell b {
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-weight: 500;
   color: var(--text-value);
 }
@@ -1145,33 +1174,6 @@
   }
 
   .tab-sidebar > .sidebar-title {
-    display: none;
-  }
-}
-
-/* The width is also PHONE in App.tsx: the tabs move to the bottom (PhoneTabs) */
-@media (max-width: 700px) {
-  .brand {
-    display: flex;
-  }
-
-  .charts-header {
-    flex-wrap: wrap;
-  }
-
-  .view-heading {
-    flex-basis: 100%;
-  }
-
-  .canvas-frame {
-    height: 360px;
-  }
-
-  .sweep-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .solve-time {
     display: none;
   }
 }

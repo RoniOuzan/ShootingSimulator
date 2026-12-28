@@ -74,7 +74,7 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-variant-numeric: tabular-nums;
   font-size: 0.78rem;
 }
@@ -85,4 +85,29 @@
 
 .progress-eta {
   color: var(--text-tertiary);
+}
+
+@media (max-width: 700px) {
+  .progress-overlay {
+    padding-top: 20px;
+    background: rgba(11, 11, 10, 0.86);
+  }
+
+  .progress-content {
+    gap: 14px;
+    width: 100%;
+    border: none;
+  }
+
+  .progress-message {
+    font-size: 1rem;
+  }
+
+  .progress-bar-container {
+    height: 8px;
+  }
+
+  .progress-stats {
+    font-size: 0.9rem;
+  }
 }

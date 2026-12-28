@@ -16,7 +16,7 @@ export default function DistanceSweepCharts({ data }: DistanceSweepChartsProps) 
     return (
       <div className="empty-state boxed">
         <strong>No sweep yet</strong>
-        Set the distance range on the right, then press Run sweep.
+        Set the distance range, then press Run sweep.
       </div>
     );
   }

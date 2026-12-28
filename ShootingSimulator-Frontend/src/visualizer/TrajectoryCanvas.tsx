@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Minus, Plus, Recenter } from "../components/Icons";
-import { useMediaQuery } from "../hooks/useMediaQuery";
+import { PHONE, useMediaQuery } from "../hooks/useMediaQuery";
 import type { SharedConfig, Trajectory, Translation2d } from "../types";
 
 interface TrajectoryGroup {
@@ -34,6 +34,8 @@ interface View {
 
 /** Room around the shot, in pixels: the labels are to the right of the points, the distances under the floor. */
 const PADDING = { left: 48, right: 130, top: 36, bottom: 40 };
+/** On a phone the labels take two short lines, and the zoom buttons are under the floor. */
+const PHONE_PADDING = { left: 44, right: 98, top: 30, bottom: 48 };
 const MAX_FIT_ZOOM = 220;
 const MAX_DISTANCE = 20;
 const MIN_ZOOM = 10;
@@ -58,17 +60,23 @@ function zoomView(view: View, factor: number, from: Translation2d, to: Translati
 }
 
 /** The view that shows the shooter, the target and the best path between them. */
-function fitView(size: { width: number; height: number }, initialX: number, config: SharedConfig, best: Trajectory | null): View {
+function fitView(
+  size: { width: number; height: number },
+  padding: typeof PADDING,
+  initialX: number,
+  config: SharedConfig,
+  best: Trajectory | null,
+): View {
   const { center, radius } = config.target;
   const minX = Math.min(initialX, center.x - radius);
   const maxX = center.x + radius;
   const path = best?.samples.filter((s) => s.position.x <= maxX).map((s) => s.position.y) ?? [];
   const maxY = Math.max(config.origin.initialY, center.y + radius, ...path);
 
-  const width = Math.max(50, size.width - PADDING.left - PADDING.right);
-  const height = Math.max(50, size.height - PADDING.top - PADDING.bottom);
+  const width = Math.max(50, size.width - padding.left - padding.right);
+  const height = Math.max(50, size.height - padding.top - padding.bottom);
   const zoom = Math.min(width / (maxX - minX), height / maxY, MAX_FIT_ZOOM);
-  return { zoom, pan: { x: PADDING.left + (width - (maxX - minX) * zoom) / 2 - minX * zoom, y: PADDING.bottom } };
+  return { zoom, pan: { x: padding.left + (width - (maxX - minX) * zoom) / 2 - minX * zoom, y: padding.bottom } };
 }
 
 /**
@@ -89,11 +97,12 @@ export function TrajectoryCanvas({
 }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hasFingers = useMediaQuery("(pointer: coarse)");
+  const isPhone = useMediaQuery(PHONE);
   const [size, setSize] = useState({ width: 1200, height: 600 });
 
   // Null: framed around the shot. Zooming or panning takes over from there.
   const [ownView, setOwnView] = useState<View | null>(null);
-  const view = ownView ?? fitView(size, initialX, sharedConfig, bestTrajectory);
+  const view = ownView ?? fitView(size, isPhone ? PHONE_PADDING : PADDING, initialX, sharedConfig, bestTrajectory);
   const { zoom, pan } = view;
   // The view must hold still while a marker is dragged; afterwards it goes back to following the shot.
   const followsAfterDrag = useRef(false);
@@ -307,10 +316,12 @@ export function TrajectoryCanvas({
 
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#121211";
+    // A phone's picture has no frame: it lies on the page
+    const background = isPhone ? "#0b0b0a" : "#121211";
+    ctx.fillStyle = background;
     ctx.fillRect(0, 0, width, height);
 
-    ctx.strokeStyle = "rgba(255, 252, 235, 0.07)";
+    ctx.strokeStyle = isPhone ? "rgba(255, 252, 235, 0.05)" : "rgba(255, 252, 235, 0.07)";
     ctx.lineWidth = 1;
 
     // Draw Grid
@@ -326,7 +337,17 @@ export function TrajectoryCanvas({
 
     const startY = Math.floor(-pan.y / zoom);
     const endY = Math.ceil((height - pan.y) / zoom);
-    for (let i = startY; i <= endY; i++) {
+    if (isPhone) {
+      // Solid ground instead of a grid that goes on under the floor
+      const floor = height - pan.y;
+      ctx.fillRect(0, floor, width, height);
+      const ground = ctx.createLinearGradient(0, floor, 0, floor + 48);
+      ground.addColorStop(0, "rgba(255, 252, 235, 0.09)");
+      ground.addColorStop(1, "rgba(255, 252, 235, 0)");
+      ctx.fillStyle = ground;
+      ctx.fillRect(0, floor, width, 48);
+    }
+    for (let i = isPhone ? 0 : startY; i <= endY; i++) {
       const py = height - (i * zoom + pan.y);
       ctx.beginPath();
       ctx.moveTo(0, py);
@@ -335,7 +356,7 @@ export function TrajectoryCanvas({
       if (i === 0) {
         ctx.save();
         ctx.strokeStyle = "#555";
-        ctx.lineWidth = 3;
+        ctx.lineWidth = isPhone ? 1.5 : 3;
         ctx.beginPath();
         ctx.moveTo(0, py);
         ctx.lineTo(width, py);
@@ -352,7 +373,8 @@ export function TrajectoryCanvas({
     ctx.textAlign = "center";
     for (let i = Math.ceil(startX / labelStep) * labelStep; i <= endX; i += labelStep) {
       const distance = sharedConfig.target.center.x - i;
-      if (distance >= 0) ctx.fillText(`${distance} m`, toScreen(i, 0, height).x, floorY + 17);
+      const { x } = toScreen(i, 0, height);
+      if (distance >= 0 && (!isPhone || x > 16)) ctx.fillText(`${distance} m`, x, floorY + 17);
     }
     ctx.textAlign = "left";
     for (let i = labelStep; i <= endY; i += labelStep) {
@@ -399,60 +421,97 @@ export function TrajectoryCanvas({
     }
 
     const dotRadius = hasFingers ? 9 : 6;
-
-    // Draw Origin
     const originScreen = toScreen(
       initialX,
       sharedConfig.origin.initialY,
       height,
     );
-    if (isHoveringOrigin || isDraggingOrigin) {
-      ctx.shadowColor = "rgba(68, 136, 255, 0.6)";
-      ctx.shadowBlur = 15;
-    }
-    ctx.fillStyle = "#4488ff";
-    ctx.beginPath();
-    ctx.arc(originScreen.x, originScreen.y, dotRadius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    // Draw Target Dot
     const targetScreen = toScreen(sharedConfig.target.center.x, sharedConfig.target.center.y, height);
-
-    if (isHoveringTarget || isDraggingTarget) {
-      ctx.shadowColor = isLockedY
-        ? "rgba(255, 153, 0, 0.8)"
-        : "rgba(255, 68, 68, 0.8)";
-      ctx.shadowBlur = 15;
-    }
-
-    ctx.fillStyle = isLockedY ? "#ff9900" : "#ff4444";
-    ctx.beginPath();
-    ctx.arc(targetScreen.x, targetScreen.y, dotRadius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    ctx.strokeStyle = "rgba(255, 68, 68, 0.8)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
     const targetReach = sharedConfig.target.radius * zoom;
     const targetDx = sharedConfig.target.axis === "HORIZONTAL" ? targetReach : 0;
     const targetDy = sharedConfig.target.axis === "VERTICAL" ? targetReach : 0;
-    ctx.moveTo(targetScreen.x - targetDx, targetScreen.y - targetDy);
-    ctx.lineTo(targetScreen.x + targetDx, targetScreen.y + targetDy);
-    ctx.stroke();
+
+    const drawMarkers = () => {
+      // Draw Origin
+      if (isHoveringOrigin || isDraggingOrigin) {
+        ctx.shadowColor = "rgba(68, 136, 255, 0.6)";
+        ctx.shadowBlur = 15;
+      }
+      ctx.fillStyle = "#4488ff";
+      ctx.beginPath();
+      ctx.arc(originScreen.x, originScreen.y, dotRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Draw Target Dot
+      if (isHoveringTarget || isDraggingTarget) {
+        ctx.shadowColor = isLockedY
+          ? "rgba(255, 153, 0, 0.8)"
+          : "rgba(255, 68, 68, 0.8)";
+        ctx.shadowBlur = 15;
+      }
+
+      ctx.fillStyle = isLockedY ? "#ff9900" : "#ff4444";
+      ctx.beginPath();
+      ctx.arc(targetScreen.x, targetScreen.y, dotRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.strokeStyle = "rgba(255, 68, 68, 0.8)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(targetScreen.x - targetDx, targetScreen.y - targetDy);
+      ctx.lineTo(targetScreen.x + targetDx, targetScreen.y + targetDy);
+      ctx.stroke();
+    };
+
+    /** On a phone: the opening itself, with a dot on it only when it can be dragged, and the shooter over its path. */
+    const drawPhoneMarkers = () => {
+      const dot = (at: Translation2d, color: string) => {
+        ctx.beginPath();
+        ctx.arc(at.x, at.y, dotRadius, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      };
+      ctx.beginPath();
+      ctx.moveTo(targetScreen.x - targetDx, targetScreen.y - targetDy);
+      ctx.lineTo(targetScreen.x + targetDx, targetScreen.y + targetDy);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = background;
+      ctx.lineWidth = 10;
+      ctx.stroke();
+      ctx.strokeStyle = "#ef6a5e";
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      if (!isLockedY) dot(targetScreen, "#ef6a5e");
+      dot(originScreen, "#4488ff");
+    };
+
+    if (!isPhone) drawMarkers();
 
     // --- Draw Trajectories by Group ---
+    ctx.save();
+    if (isPhone) {
+      // They end at the floor, not a little into it
+      ctx.beginPath();
+      ctx.rect(0, 0, width, floorY + 1);
+      ctx.clip();
+    }
     trajectoryGroups.forEach((group) => {
       // Use the specified line width, or fallback to 1.5
       ctx.lineWidth = group.lineWidth || 1.5;
       ctx.strokeStyle = group.color;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
 
       group.trajectories.forEach((path) => {
         ctx.beginPath();
@@ -464,12 +523,15 @@ export function TrajectoryCanvas({
         ctx.stroke();
       });
     });
+    ctx.restore();
+
+    if (isPhone) drawPhoneMarkers();
 
     // Labels last, outlined in the background colour, so the paths behind don't hide them
     ctx.font = "13px system-ui, sans-serif";
     ctx.lineJoin = "round";
     ctx.lineWidth = 4;
-    ctx.strokeStyle = "#121211";
+    ctx.strokeStyle = background;
     ctx.fillStyle = "#dcdad2";
     const drawLabel = (text: string, x: number, y: number) => {
       const inside = Math.max(16, y);
@@ -480,6 +542,25 @@ export function TrajectoryCanvas({
     // Under a finger: the label goes above it, and the other one makes room
     const lift = (isDragged: boolean) => (hasFingers && isDragged ? -48 : 0);
     const away = isDraggingOrigin ? ` ${+(sharedConfig.target.center.x - initialX).toFixed(2)} m away,` : "";
+    if (isPhone) {
+      const drawTwoLines = (name: string, text: string, x: number, y: number) => {
+        ctx.font = "12px system-ui, sans-serif";
+        ctx.fillStyle = "#8b8a82";
+        drawLabel(name, x, y - 7);
+        ctx.font = "600 14px system-ui, sans-serif";
+        ctx.fillStyle = "#eeede8";
+        drawLabel(text, x, Math.max(16, y - 7) + 16);
+      };
+      const beside = dotRadius + 9;
+      if (!isDraggingTarget) {
+        drawTwoLines("Shooter", `${away.trim()} ${up(sharedConfig.origin.initialY)}`.trim(), originScreen.x + beside, originScreen.y + lift(isDraggingOrigin));
+      }
+      if (!isDraggingOrigin) {
+        // Up and to the right of it, where the path does not go
+        drawTwoLines("Target", up(sharedConfig.target.center.y), targetScreen.x + Math.max(beside, targetDx + 10), targetScreen.y - 6 + lift(isDraggingTarget));
+      }
+      return;
+    }
     if (!(hasFingers && isDraggingTarget)) {
       drawLabel(`Shooter,${away} ${up(sharedConfig.origin.initialY)}`, originScreen.x + dotRadius + 6, originScreen.y + 4 + lift(isDraggingOrigin));
     }
@@ -504,6 +585,7 @@ export function TrajectoryCanvas({
     isHoveringOrigin,
     isDraggingOrigin,
     hasFingers,
+    isPhone,
   ]);
 
   const isDragging = isDraggingTarget || isDraggingOrigin;
@@ -537,10 +619,10 @@ export function TrajectoryCanvas({
           </button>
         )}
         {hasFingers && (
-          <>
+          <div className="zoom-buttons">
             <button className="btn-secondary" onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out"><Minus /></button>
             <button className="btn-secondary" onClick={() => zoomBy(1.5)} aria-label="Zoom in"><Plus /></button>
-          </>
+          </div>
         )}
       </div>
     </>

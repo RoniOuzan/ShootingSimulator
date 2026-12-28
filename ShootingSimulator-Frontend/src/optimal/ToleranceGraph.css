@@ -28,11 +28,38 @@
 
 .tolerance-readout dd {
   margin: 2px 0 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-size: 0.9rem;
 }
 
 .tolerance-readout dd.plain {
   font-family: inherit;
   font-size: 0.8rem;
+}
+
+@media (max-width: 700px) {
+  .tolerance-readout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 16px;
+    padding: 0;
+  }
+
+  .tolerance-readout > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .tolerance-readout dt {
+    font-size: 0.8rem;
+  }
+
+  .tolerance-readout dd {
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+
+  .tolerance-readout dd.plain {
+    font-size: 0.84rem;
+    font-weight: 400;
+  }
 }

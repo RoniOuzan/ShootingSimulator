@@ -117,8 +117,6 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   color: var(--text-primary);
-  font-size: 1.6rem;
-  line-height: 1;
   cursor: pointer;
   /* Quick taps must not zoom the page */
   touch-action: manipulation;
@@ -154,7 +152,7 @@
   border: none;
   border-radius: var(--radius-sm);
   color: var(--text-primary);
-  font-family: var(--font-mono);
+  font-family: var(--font-number);
   font-variant-numeric: tabular-nums;
   font-size: 2rem;
   font-weight: 500;
@@ -208,5 +206,132 @@
 
   .quick-canvas {
     height: 280px;
+  }
+}
+
+/* Opens the settings, where they are not beside the tab */
+.quick-settings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -16px -16px;
+  padding: 14px 16px;
+  background: none;
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.quick-settings small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.quick-settings svg {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  transform: rotate(-90deg);
+}
+
+/* The field on top, the numbers under it, and the distance where the thumb is. It all fits on one screen. */
+@media (max-width: 700px) {
+  .quick-view {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 16px 16px;
+    overscroll-behavior: contain;
+  }
+
+  .quick-answer,
+  .quick-card,
+  .quick-setup {
+    flex: none;
+  }
+
+  .quick-view .quick-field {
+    order: -1;
+    flex: 1 0 clamp(170px, 30dvh, 280px);
+    max-height: 420px;
+  }
+
+  .quick-canvas {
+    flex: 1;
+    height: auto;
+  }
+
+  .quick-answer {
+    min-height: 146px;
+    padding: 0 4px;
+    background: none;
+    border: none;
+  }
+
+  .quick-answer.calibrated {
+    min-height: 252px;
+  }
+
+  .quick-main .stat-value {
+    font-size: clamp(2.5rem, 13vw, 3.3rem);
+    font-weight: 650;
+    line-height: 1.05;
+    letter-spacing: -0.04em;
+  }
+
+  .quick-main .stat-value small {
+    font-size: 1.1rem;
+  }
+
+  .quick-more {
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+    margin-top: 12px;
+    padding-top: 0;
+    border: none;
+  }
+
+  .quick-more .stat-value {
+    font-size: 1.1rem;
+  }
+
+  .quick-none {
+    min-height: 130px;
+  }
+
+  .quick-card {
+    padding: 14px 16px;
+    border: none;
+  }
+
+  .quick-step {
+    border: none;
+    border-radius: 18px;
+  }
+
+  .quick-distance {
+    font-size: 0.84rem;
+  }
+
+  .quick-distance input {
+    font-size: 2.2rem;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+  }
+
+  .slider-range.quick-range {
+    margin-top: 4px;
+  }
+
+  .quick-settings {
+    margin-bottom: -14px;
   }
 }

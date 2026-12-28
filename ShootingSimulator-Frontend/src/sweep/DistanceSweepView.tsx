@@ -2,6 +2,7 @@ import DistanceSweepCharts from "./DistanceSweepCharts";
 import ControlSlider from "../components/ControlSlider";
 import ProgressOverlay from "../components/ProgressOverlay";
 import { usePersistedState } from "../hooks/usePersistedState";
+import { useScrollToProgress } from "../hooks/useScrollToResult";
 import type { SharedConfig, SimulationType } from "../types";
 import SimulationTypeToggle from "../components/SimulationTypeToggle";
 import { Play } from "../components/Icons";
@@ -35,6 +36,7 @@ export default function DistanceSweepView({
   const [maxDist, setMaxDist] = usePersistedState("sweep_maxDist", 6);
   const [distStep, setDistStep] = usePersistedState("sweep_distStep", 0.2);
 
+  const [resultRef, scrollToProgress] = useScrollToProgress();
   const sweepBounds = { minDist, maxDist, distStep };
   const settings = JSON.stringify({ ...sharedConfig, simulationType, sweepBounds });
   const isStale = sweepData?.settings != null && sweepData.settings !== settings;
@@ -57,6 +59,7 @@ export default function DistanceSweepView({
     };
 
     sendMessage(payload, true);
+    scrollToProgress();
   };
 
   const { radialVelocity } = sharedConfig.origin;
@@ -85,7 +88,7 @@ export default function DistanceSweepView({
           </button>
         </div>
 
-        <div className="charts-content">
+        <div className="charts-content" ref={resultRef}>
           {isCalculating && (
             <ProgressOverlay
               progress={calcProgress}

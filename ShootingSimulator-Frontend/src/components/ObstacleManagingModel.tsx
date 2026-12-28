@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Close, Recenter } from "./Icons";
+import { PHONE, useMediaQuery } from "../hooks/useMediaQuery";
 import type { SharedConfig, ObstacleConfig } from "../types";
 import "./ObstacleManagingModel.css";
 
@@ -13,9 +14,10 @@ interface Props {
 }
 
 const GRID_WIDTH_M = 11;
+/** Less of the field, so it is big enough for a finger. Its shape is also in the CSS (.env-svg). */
+const PHONE_GRID_WIDTH_M = 8;
 const GRID_HEIGHT_M = 5;
 
-const DEFAULT_X = -GRID_WIDTH_M + 2;
 const DEFAULT_Y = 0;
 
 type DragState = {
@@ -40,7 +42,11 @@ export default function ObstacleManagingModel({
   onClose,
 }: Props) {
   const [dragState, setDragState] = useState<DragState | null>(null);
-  const [panX, setPanX] = useState(DEFAULT_X);
+  const isPhone = useMediaQuery(PHONE);
+  const hasFingers = useMediaQuery("(pointer: coarse)");
+  const gridWidth = isPhone ? PHONE_GRID_WIDTH_M : GRID_WIDTH_M;
+  const defaultX = -gridWidth + 2;
+  const [panX, setPanX] = useState(defaultX);
   const [panY, setPanY] = useState(DEFAULT_Y);
 
   // NEW: Track which obstacle is currently selected
@@ -82,7 +88,7 @@ export default function ObstacleManagingModel({
     const baseName = type === "CIRCLE" ? "Circle" : "Polygon";
     const name = `${baseName} ${obstacles.length + 1}`;
 
-    const spawnX = panX + GRID_WIDTH_M / 2;
+    const spawnX = panX + gridWidth / 2;
     const spawnY = panY + GRID_HEIGHT_M / 2;
 
     const newObstacle: ObstacleConfig =
@@ -190,7 +196,7 @@ export default function ObstacleManagingModel({
     if (!dragState || !svgRef.current) return;
 
     const rect = svgRef.current.getBoundingClientRect();
-    const metersPerPixelX = GRID_WIDTH_M / rect.width;
+    const metersPerPixelX = gridWidth / rect.width;
     const metersPerPixelY = GRID_HEIGHT_M / rect.height;
 
     const deltaX_m = (e.clientX - dragState.startX) * metersPerPixelX;
@@ -313,7 +319,7 @@ export default function ObstacleManagingModel({
   // --- Rendering Prep ---
   const gridLines = [];
   const startX = Math.floor(panX) - 5;
-  const endX = Math.ceil(panX + GRID_WIDTH_M) + 5;
+  const endX = Math.ceil(panX + gridWidth) + 5;
   const startY = Math.floor(panY) - 5;
   const endY = Math.ceil(panY + GRID_HEIGHT_M) + 5;
 
@@ -342,7 +348,7 @@ export default function ObstacleManagingModel({
       />,
     );
 
-  const viewBoxStr = `${panX} ${panY} ${GRID_WIDTH_M} ${GRID_HEIGHT_M}`;
+  const viewBoxStr = `${panX} ${panY} ${gridWidth} ${GRID_HEIGHT_M}`;
 
   return (
     <div className="env-editor-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -353,7 +359,7 @@ export default function ObstacleManagingModel({
             <button
               className="reset-cam-btn"
               onClick={() => {
-                setPanX(DEFAULT_X);
+                setPanX(defaultX);
                 setPanY(DEFAULT_Y);
               }}
             >
@@ -456,20 +462,17 @@ export default function ObstacleManagingModel({
                         }}
                         onPointerDown={(e) => handlePointerDownObstacle(e, obs)}
                       />
-                      <circle
-                        cx={obs.center.x + obs.radius}
-                        cy={obs.center.y}
-                        r={0.05}
-                        fill="#fff"
-                        stroke={strokeColor}
-                        strokeWidth={0.015}
-                        style={{
-                          cursor:
-                            dragState?.id === obs.id &&
-                            dragState.type === "OBSTACLE_CIRCLE_RESIZE"
-                              ? "grabbing"
-                              : "ew-resize",
-                        }}
+                      <Handle
+                        x={obs.center.x + obs.radius}
+                        y={obs.center.y}
+                        color={strokeColor}
+                        hasFingers={hasFingers}
+                        cursor={
+                          dragState?.id === obs.id &&
+                          dragState.type === "OBSTACLE_CIRCLE_RESIZE"
+                            ? "grabbing"
+                            : "ew-resize"
+                        }
                         onPointerDown={(e) =>
                           handlePointerDownCircleResize(e, obs)
                         }
@@ -502,22 +505,19 @@ export default function ObstacleManagingModel({
                         onPointerDown={(e) => handlePointerDownObstacle(e, obs)}
                       />
                       {obs.vertices.map((v, i) => (
-                        <circle
+                        <Handle
                           key={`${obs.id}-v${i}`}
-                          cx={v.x}
-                          cy={v.y}
-                          r={0.05}
-                          fill="#fff"
-                          stroke={strokeColor}
-                          strokeWidth={0.015}
-                          style={{
-                            cursor:
-                              dragState?.type === "OBSTACLE_POLYGON_VERTEX" &&
-                              dragState.id === obs.id &&
-                              dragState.vertexIndex === i
-                                ? "grabbing"
-                                : "crosshair",
-                          }}
+                          x={v.x}
+                          y={v.y}
+                          color={strokeColor}
+                          hasFingers={hasFingers}
+                          cursor={
+                            dragState?.type === "OBSTACLE_POLYGON_VERTEX" &&
+                            dragState.id === obs.id &&
+                            dragState.vertexIndex === i
+                              ? "grabbing"
+                              : "crosshair"
+                          }
                           onPointerDown={(e) =>
                             handlePointerDownVertex(e, obs, i)
                           }
@@ -532,7 +532,8 @@ export default function ObstacleManagingModel({
             <div className="env-editor-footer">
               <p>
                 <b>Drag background</b> to pan. <b>Drag shapes</b> to move
-                them. Select an obstacle and press <b>Backspace</b> to delete.
+                them, or their white dots to change them.
+                {!hasFingers && <> Select an obstacle and press <b>Backspace</b> to delete.</>}
               </p>
             </div>
           </div>
@@ -542,7 +543,7 @@ export default function ObstacleManagingModel({
             <h3>Properties</h3>
             {obstacles.length === 0 && (
               <p className="no-props">
-                Nothing here yet. Add a circle or polygon from the top bar.
+                Nothing here yet. Add a circle or a polygon.
               </p>
             )}
 
@@ -709,5 +710,22 @@ export default function ObstacleManagingModel({
         </div>
       </div>
     </div>
+  );
+}
+
+/** A white dot that is dragged to change a shape. A finger gets a bigger one, and may land beside it. */
+function Handle({ x, y, color, hasFingers, cursor, onPointerDown }: {
+  x: number;
+  y: number;
+  color: string;
+  hasFingers: boolean;
+  cursor: string;
+  onPointerDown: (e: React.PointerEvent) => void;
+}) {
+  return (
+    <g style={{ cursor }} onPointerDown={onPointerDown}>
+      {hasFingers && <circle cx={x} cy={y} r={0.4} fill="transparent" />}
+      <circle cx={x} cy={y} r={hasFingers ? 0.12 : 0.05} fill="#fff" stroke={color} strokeWidth={hasFingers ? 0.04 : 0.015} />
+    </g>
   );
 }

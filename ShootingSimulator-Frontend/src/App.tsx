@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PanelLeft, Trajectory } from "./components/Icons";
-import { CalibrationIcon, LiveIcon, OptimalIcon, QuickIcon, SurfaceIcon, SweepIcon, TestIcon } from "./components/TabIcons";
+import { CalibrationIcon, LiveIcon, OptimalIcon, QuickIcon, SettingsIcon, SurfaceIcon, SweepIcon, TestIcon } from "./components/TabIcons";
 import PhoneTabs, { type Tab } from "./components/PhoneTabs";
 import "./App.css";
 import QuickShotView from "./quick/QuickShotView";
 import SharedConfigSidebar from "./components/SharedConfigSidebar";
-import { useMediaQuery } from "./hooks/useMediaQuery";
+import { NARROW, PHONE, useMediaQuery } from "./hooks/useMediaQuery";
 import { usePersistedState } from "./hooks/usePersistedState";
 import { innerRadiusOf, type OptimalResults, type SharedConfig, type SimulationResults, type SimulationType, type SolvedShot } from "./types";
 import type { ShotTestResults } from "./shots/shotTest";
@@ -15,6 +15,8 @@ import { SOLVES_HERE } from "./solver/solver";
 import { WS_URL } from "./solver/socketSolver";
 import { DEFAULT_CONFIG } from "./defaultConfig";
 import { useSolver } from "./solver/useSolver";
+// Last, so it wins over the styles it changes for a phone
+import "./phone.css";
 
 // Loaded when first opened: the charts are most of the page's size, and a phone should not wait for them
 const TrajectoryVisualizer = lazy(() => import("./visualizer/TrajectoryVisualizer"));
@@ -23,11 +25,6 @@ const ShotTestView = lazy(() => import("./shots/ShotTestView"));
 const DistanceSweepView = lazy(() => import("./sweep/DistanceSweepView"));
 const SurfaceSweepView = lazy(() => import("./surface/SurfaceSweepView"));
 const CalibrationView = lazy(() => import("./calibration/CalibrationView"));
-
-/** Below this the panels no longer fit side by side: App.css stacks them, and the configuration becomes a drawer. */
-const NARROW = "(max-width: 1100px)";
-/** Below this the tabs are at the bottom, for a thumb. Also in App.css. */
-const PHONE = "(max-width: 700px)";
 
 type TabId = "quick" | "simulator" | "optimal" | "shots" | "sweep" | "surface" | "calibration";
 
@@ -224,7 +221,23 @@ export default function App() {
   return (
     <div className="app-container">
       <div className="header-wrap">
-        <header className="app-header">
+        {isPhone && (
+          <header className="app-header phone-header">
+            <h1 className="phone-title">{TABS.find((tab) => tab.id === activeTab)?.label}</h1>
+            <span className="connection" role="status">
+              {!isConnected && !isLost && (
+                <>
+                  <span className="status-dot disconnected" />
+                  {SOLVES_HERE ? "Loading…" : "Connecting…"}
+                </>
+              )}
+            </span>
+            <button className="phone-settings" onClick={() => setDrawerOpen(true)} aria-label="Settings" aria-expanded={drawerOpen}>
+              <SettingsIcon />
+            </button>
+          </header>
+        )}
+        {!isPhone && <header className="app-header">
           <button className="btn-secondary drawer-btn" onClick={() => setDrawerOpen(!drawerOpen)} aria-expanded={drawerOpen}>
             <PanelLeft size={14} /> Settings
           </button>
@@ -235,30 +248,28 @@ export default function App() {
             <h1 className="app-title">Shooting Simulator</h1>
           </div>
 
-          {!isPhone && (
-            <nav className="nav" role="tablist" aria-label="Views" ref={navRef}>
-              {TABS.map((tab, i) => (
-                <button
-                  key={tab.id}
-                  role="tab"
-                  aria-selected={activeTab === tab.id}
-                  className="nav-tab"
-                  onClick={() => setActiveTab(tab.id)}
-                  title={`${tab.label} (${i + 1})`}
-                >
-                  {tab.label}
-                  <span className="kbd">{i + 1}</span>
-                </button>
-              ))}
-              <span
-                className="nav-indicator"
-                style={{
-                  width: indicator.width,
-                  transform: `translateX(${indicator.x}px)`,
-                }}
-              />
-            </nav>
-          )}
+          <nav className="nav" role="tablist" aria-label="Views" ref={navRef}>
+            {TABS.map((tab, i) => (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className="nav-tab"
+                onClick={() => setActiveTab(tab.id)}
+                title={`${tab.label} (${i + 1})`}
+              >
+                {tab.label}
+                <span className="kbd">{i + 1}</span>
+              </button>
+            ))}
+            <span
+              className="nav-indicator"
+              style={{
+                width: indicator.width,
+                transform: `translateX(${indicator.x}px)`,
+              }}
+            />
+          </nav>
 
           <div className="header-status">
             {calcTime !== null && isConnected && (
@@ -276,7 +287,7 @@ export default function App() {
               <span className="connection-text">{SOLVES_HERE ? (isConnected ? "Solver ready" : "Loading…") : isConnected ? "Solver connected" : "Connecting…"}</span>
             </span>
           </div>
-        </header>
+        </header>}
         <div className={`activity-bar ${isCalculating ? "on" : ""}`} />
       </div>
 
@@ -318,6 +329,7 @@ export default function App() {
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}
                 mechanism={exportMechanism}
+                onOpenSettings={isNarrow ? () => setDrawerOpen(true) : undefined}
               />
             )}
             {activeTab === "simulator" && (
