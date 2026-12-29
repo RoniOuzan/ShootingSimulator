@@ -51,6 +51,7 @@ cd ShootingSimulator-Backend
 - `WillHitTargetTest`: over a grid of pitch/speed errors around each chooser's best shot, whenever the robot's `willHitTarget` says shoot, the simulated shot must hit even with the hardware off by its error margin. Its cases include an obstacle, a vertical target and zero-width tolerances, which broke earlier versions.
 - `SurfacePacketTest`: sends a surface request shaped exactly like the Surface tab's (the shooter height arrives as `origin.initialY`) and checks every grid point and cell centre against the simulator run directly. Also that both sweeps reach the end of their range and send `settings` back.
 - `QuickShotPacketTest`: the shot the Live simulator and Optimal tabs show while a slider moves (`quickShot`) must be exactly the best shot of the full reply their charts are drawn from.
+- `ComparePacketTest`: every point of a comparison is the shot `quickShot` gives for that shooter, and a fixed hood or a slow wheel is never better than the shooter it was copied from.
 - `ShotTestPacketTest`: sends a request shaped like the Shot test tab's and checks that the share of fired shots that miss matches `HitChance` (plain, next to an obstacle, vertical target), and that paths, landings and seeds are right.
 - `RapidFireTest`: the motors give their data sheet's torque and free speed, the battery and stator limits hold, motors get weaker the faster they spin, one ball takes the momentum a hand calculation gives, a burst is the same as a simulation with tiny time steps, the calculated shares of ball speeds are those of thousands of random bursts, and the wheel loses as much speed as one with last year's real controller simulated in detail. `ShotTestPacketTest` checks that fired bursts miss as often as the average it reports.
 - `CalibratorTest`: makes up a shooter (wheel efficiency over hood angle, drag, lift), generates noisy shots from it, and checks the calibration finds those values again. Standing shots must leave lift undetermined; driving shots must pin it down, for a ball's spin and for another shape's lift coefficient. Repeated shots must show the pitch and speed error they were made with, in the range given 8 times out of 10.
@@ -76,8 +77,9 @@ The frontend holds one WebSocket (`App.tsx`, auto-reconnects every 3 s). Every m
   - `optimal` (OptimalPacket) → `optimalResults`
   - `sweep` (SweepPacket) → `sweepResults`
   - `surface` (SurfacePacket) → `surfaceResults`
-  - `shotTest` (ShotTestPacket) → `shotTestResults` (`settings` comes back as it was sent, so the frontend draws a result with the settings it was fired with; `calculate`, `quickShot`, `optimal`, `sweep` and `surface` do the same)
+  - `shotTest` (ShotTestPacket) → `shotTestResults` (`settings` comes back as it was sent, so the frontend draws a result with the settings it was fired with; `calculate`, `quickShot`, `optimal`, `sweep`, `surface` and `compare` do the same)
   - `calibrate` (CalibratePacket) → `calibrationResults` (`{result, error}`)
+  - `compare` (ComparePacket) → `compareResults` (OPTIMAL's best shot of several shooters at every distance; also sends `settings` back)
   - Long sweeps also stream `progress` (`{progress, eta}`).
 - To add a request type, write a `DataPacket` in `json/`, register it in `PacketHandler.packetTypes`, and handle its reply type in `App.tsx` `onmessage`. Any non-`progress` reply clears the "calculating" state.
 - Packet fields are public and filled by Gson by name, so the JSON keys the frontend sends (built from `SharedConfig` in `types.ts`) must match the Java field and record-component names exactly. Enum-like values (`resolutionMode`, `simulationType`, `axis`, `shape`) are sent as strings and parsed with `valueOf`.
@@ -135,6 +137,7 @@ The export has a WPILib 2026/2027 switch (`export_wpilibYear` in localStorage, d
   - `sweep/` → `sweep`
   - `surface/` → `surface`
   - `calibration/` → `calibrate` (shots, settings and example data live in its own localStorage keys; rows without a landing are left out of the fit; a result is shown only while the shots are the ones it was fitted to; Apply writes drag and spin or lift coefficient into `SharedConfig.aerodynamics`, only if the shape has not changed since the fit)
+  - `compare/` → `compare` (the Compare tab: saved shooters, for choosing what to build and for more than one robot. A shooter is only what `ShooterParts` holds; the target, projectile and rate of fire are the settings' and the same for all. They are saved whole, calibration included, as `compare_shooters`, so give new shooter settings a default in `completeShooter`. Changing the motors, gears or weight of a saved shooter also changes its recovery time (`withRecovery`), or a third motor would look useless; that matched a simulation of last year's controller within a few ms. In Settings it does not, as there it is measured. It is not in the settings link)
 - Many payload and result types are `any`, so `npm run build` does not catch mismatches with the backend's JSON.
 
 ## Gotchas

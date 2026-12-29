@@ -84,6 +84,14 @@ export const SettingsIcon = () => (
   </Icon>
 );
 
+/** Two shooters at the same place: one reaches further. */
+export const CompareIcon = () => (
+  <Icon>
+    <path d="M3 20C3.8 10.6 5.8 7.2 8 7.2s3.6 4.2 4.2 12.8" />
+    <path d="M3 20C5 7.4 8.8 3.6 12.8 3.6S20 9 21 20" />
+  </Icon>
+);
+
 export const CalibrationIcon = () => (
   <Icon>
     <path d="M4 7.5h8M18 7.5h2M4 16.5h2M12 16.5h8" />
