@@ -7,7 +7,7 @@ export type WorkerReply = { kind: "ready" } | { kind: "reply"; message: string }
  * charts and the sweeps, which take seconds on a phone, never hold it up.
  */
 const workerFor = (type: string) =>
-  type === "quickShot" ? "shot" : ["sweep", "surface", "calibrate"].includes(type) ? "sweeps" : "charts";
+  type === "quickShot" ? "shot" : ["sweep", "surface", "calibrate", "compare"].includes(type) ? "sweeps" : "charts";
 
 /** The same solver, turned into JavaScript (the backend's web/WebSolver), in workers so the page stays smooth. */
 export function connectBrowserSolver(handlers: SolverHandlers): Solver {

@@ -29,6 +29,11 @@ class JsonTest {
                   "wheelRadius": 0.0508, "inertia": 0.004, "supplyLimit": 40, "statorLimit": 80, "recovery": 0.08, "efficiency": 0.6 } } },
               "cost": { "preset": "BALANCED", "robustnessWeight": 1.0, "initialVelocityWeight": 0.05, "impactVelocityWeight": 0.1,
                 "timeOfFlightWeight": 0.5, "entryAngleWeight": 0.2, "targetImpactAngle": -50 },
+              "shooters": [{ "origin": { "initialY": 0.5, "radialVelocity": 0 },
+                "physicalValues": { "minAngle": 60, "maxAngle": 60, "minVel": 6, "maxVel": 9, "angleRobustness": 0.01, "velocityRobustness": 0.002,
+                  "angleError": 0.35, "velocityError": 0.1, "mass": 0.22, "radius": 0.075, "dragCoeff": 0.5, "spinRPSPerMS": 1, "shape": "BALL",
+                  "rapidFire": { "ballsPerSecond": 14, "flywheel": { "motor": "NEO", "motors": 1, "gearRatio": 1,
+                    "wheelRadius": 0.0508, "inertia": 0.004, "supplyLimit": 40, "statorLimit": 80, "recovery": 0.2, "efficiency": 0.6 } } } }],
               "sweepBounds": { "minDist": 2, "maxDist": 4, "distStep": 1, "minRadialVel": 0, "maxRadialVel": 1, "radialVelStep": 1 },
               "obstacles": [
                 { "type": "CIRCLE", "id": "a", "name": "lip", "center": { "x": -0.45, "y": 2.15 }, "radius": 0.08 },
@@ -44,7 +49,7 @@ class JsonTest {
 
     @ParameterizedTest
     @CsvSource({"calculate, HORIZONTAL", "optimal, HORIZONTAL", "quickShot, HORIZONTAL", "sweep, HORIZONTAL", "surface, HORIZONTAL",
-            "shotTest, HORIZONTAL", "shotTest, VERTICAL", "calibrate, HORIZONTAL"})
+            "shotTest, HORIZONTAL", "shotTest, VERTICAL", "calibrate, HORIZONTAL", "compare, HORIZONTAL"})
     void everyPacketIsTheSameAsWithGson(String type, String axis) {
         String request = REQUEST.formatted(axis);
         Class<? extends DataPacket> packetType = PacketHandler.packetType(type);

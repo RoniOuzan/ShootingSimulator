@@ -8,7 +8,6 @@ import com.shooting_simulator.util.Parallel;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -61,7 +60,7 @@ public class SurfacePacket implements DataPacket {
         SurfacePayload grid = sweep(distances, radialVels, progress);
         SurfacePayload centers = sweep(centerDistances, centerRadialVels, progress);
 
-        System.out.println("Simulation Complete. Success rate: " + progress.successCount.get() + "/" + progress.totalSteps
+        System.out.println("Simulation Complete. Success rate: " + progress.found() + "/" + progress.total()
                 + " (grid and cell centres)");
 
         replies.send("surfaceResults", grid.with(centers, this.settings));
@@ -104,7 +103,7 @@ public class SurfacePacket implements DataPacket {
             calculatePoint(initialPos, radialVelocity,
                     angleData, velocityData, flightTimeData,
                     angTolPosData, angTolNegData, velTolPosData, velTolNegData, ellipseAngleData,
-                    dIdx, rIdx, progress.successCount);
+                    dIdx, rIdx, progress);
 
             progress.stepDone();
         });
@@ -123,43 +122,11 @@ public class SurfacePacket implements DataPacket {
         return Arrays.stream(data).map(Arrays::asList).collect(Collectors.toList());
     }
 
-    /** Streams "progress" packets (percent done and ETA) across both sweeps. */
-    private static class Progress {
-        private final ReplySender replies;
-        private final int totalSteps;
-        private final long startTimeMs = System.currentTimeMillis();
-        private final AtomicInteger currentStep = new AtomicInteger(0);
-        private final AtomicInteger lastReportedProgress = new AtomicInteger(-1);
-        private final AtomicInteger successCount = new AtomicInteger(0);
-
-        Progress(ReplySender replies, int totalSteps) {
-            this.replies = replies;
-            this.totalSteps = totalSteps;
-        }
-
-        void stepDone() {
-            int completed = currentStep.incrementAndGet();
-            int progress = (int) (((double) completed / totalSteps) * 100);
-
-            if (progress > lastReportedProgress.get()) {
-                synchronized (lastReportedProgress) {
-                    if (progress > lastReportedProgress.get()) {
-                        lastReportedProgress.set(progress);
-                        long elapsedTimeMs = System.currentTimeMillis() - startTimeMs;
-                        long estimatedTotalTimeMs = (long) (((double) elapsedTimeMs / completed) * totalSteps);
-                        long eta = Math.max(0, estimatedTotalTimeMs - elapsedTimeMs);
-                        replies.send("progress", new ProgressPayload(progress, eta));
-                    }
-                }
-            }
-        }
-    }
-
     private void calculatePoint(Translation2d initialPos, double radialVelocity,
                                 Double[][] angleData, Double[][] velocityData, Double[][] flightTimeData,
                                 Double[][] angTolPosData, Double[][] angTolNegData,
                                 Double[][] velTolPosData, Double[][] velTolNegData, Double[][] ellipseAngleData,
-                                int dIdx, int rIdx, AtomicInteger successCount) {
+                                int dIdx, int rIdx, Progress progress) {
         Chooser chooser = SimulationType.valueOf(this.simulationType).create(
                 new ShooterState(initialPos, radialVelocity),
                 this.target,
@@ -184,7 +151,7 @@ public class SurfacePacket implements DataPacket {
                 ellipseAngleData[dIdx][rIdx] = Math.round(tol.getEllipseAngle() * 1000.0) / 1000.0;
             }
 
-            successCount.incrementAndGet();
+            progress.foundShot();
         }
     }
 
@@ -206,6 +173,4 @@ public class SurfacePacket implements DataPacket {
     }
 
     public record SweepBounds(double minDist, double maxDist, double distStep, double minRadialVel, double maxRadialVel, double radialVelStep) {}
-
-    public record ProgressPayload(int progress, long eta) {}
 }

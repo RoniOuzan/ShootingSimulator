@@ -1,13 +1,13 @@
 import type { ExportMechanism } from "./surface/mechanismExport";
 
-/** The names of the backend's Motor. */
+/** The backend's Motor: the same names, and the same torque when it is held still (Nm at 12 V). */
 export const MOTORS = [
-  { value: "KRAKEN_X60", label: "Kraken X60" },
-  { value: "KRAKEN_X44", label: "Kraken X44" },
-  { value: "FALCON_500", label: "Falcon 500" },
-  { value: "NEO_VORTEX", label: "NEO Vortex" },
-  { value: "NEO", label: "NEO" },
-  { value: "MINION", label: "Minion" },
+  { value: "KRAKEN_X60", label: "Kraken X60", stallTorque: 7.09 },
+  { value: "KRAKEN_X44", label: "Kraken X44", stallTorque: 4.11 },
+  { value: "FALCON_500", label: "Falcon 500", stallTorque: 4.69 },
+  { value: "NEO_VORTEX", label: "NEO Vortex", stallTorque: 3.6 },
+  { value: "NEO", label: "NEO", stallTorque: 2.6 },
+  { value: "MINION", label: "Minion", stallTorque: 3.17 },
 ] as const;
 
 export interface Flywheel {

@@ -1,0 +1,254 @@
+/* Compare tab. Builds on the shared panel and sidebar styles in App.css. */
+
+.line-swatch {
+  flex-shrink: 0;
+}
+
+/* ---------- The list of shooters ---------- */
+.shooter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 0;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+}
+
+button.shooter-row {
+  cursor: pointer;
+}
+
+.shooter {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.shooter-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shooter-name {
+  overflow: hidden;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shooter-about {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.shooter-chevron {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  transition: transform var(--dur-med) var(--ease-out);
+}
+
+.shooter-row[aria-expanded="true"] .shooter-chevron {
+  transform: rotate(180deg);
+}
+
+.shooter-fields {
+  padding: 4px 0 14px;
+}
+
+.shooter-name-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.shooter-name-field input {
+  flex: 1;
+  min-width: 0;
+  max-width: 200px;
+  height: 32px;
+  padding: 0 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+}
+
+.shooter-name-field input:focus {
+  outline: none;
+  border-color: var(--border-focus);
+}
+
+.tab-config-card .shooter-hint {
+  margin: -4px 0 12px;
+}
+
+.shooter-wheel summary {
+  padding: 6px 0 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.shooter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shooter-add {
+  justify-content: center;
+  width: 100%;
+  margin-top: 8px;
+}
+
+/* ---------- The result ---------- */
+.compare-view .view-panel {
+  min-height: 0;
+}
+
+.compare-legend {
+  margin-bottom: 10px;
+}
+
+.compare-plot {
+  height: 340px;
+}
+
+.compare-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.6fr) 1fr 1.4fr 1fr 1fr;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.85rem;
+}
+
+.compare-row.head {
+  padding-top: 0;
+  border: none;
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.compare-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.compare-cell b {
+  font-family: var(--font-number);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.compare-cell small {
+  font-size: 0.72rem;
+  color: var(--text-tertiary);
+}
+
+.compare-none {
+  color: var(--text-tertiary);
+}
+
+.compare-label {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .compare-view .shooter-row {
+    min-height: 52px;
+  }
+
+  .shooter-name {
+    font-size: 0.95rem;
+  }
+
+  .shooter-about {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+  }
+
+  .shooter-name-field {
+    font-size: 0.88rem;
+  }
+
+  /* An iPhone zooms the page into any text field smaller than this */
+  .shooter-name-field input {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .shooter-wheel summary {
+    padding: 10px 0 14px;
+    font-size: 0.88rem;
+  }
+
+  .compare-verdict {
+    flex: none;
+    padding: 4px;
+  }
+
+  .compare-plot {
+    height: 270px;
+  }
+
+  /* A row has no room for five columns: the name, and under it what it can do */
+  .compare-row.head {
+    display: none;
+  }
+
+  .compare-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 12px;
+    padding: 14px 0;
+  }
+
+  .compare-row:nth-child(2) {
+    padding-top: 0;
+    border: none;
+  }
+
+  .compare-row:last-child {
+    padding-bottom: 0;
+  }
+
+  .compare-name {
+    grid-column: 1 / -1;
+    font-size: 0.98rem;
+  }
+
+  .compare-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .compare-cell b {
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+
+  .compare-label {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+  }
+}

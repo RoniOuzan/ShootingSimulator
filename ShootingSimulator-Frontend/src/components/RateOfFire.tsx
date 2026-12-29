@@ -6,22 +6,26 @@ interface Props {
   onChange: (rapidFire: RapidFire) => void;
 }
 
+const RATE_HINT = "Optimal picks its arc and speed so that a fast burst scores the most. Use 1 for single shots.";
+const RECOVERY_HINT = "After one ball, until the wheel has 90% of the lost speed back. The robot can measure it: see the Calibration tab.";
+
 /** How fast it shoots. */
-export function RateSlider({ rapidFire, onChange }: Props) {
+export function RateSlider({ rapidFire, onChange, hint = RATE_HINT }: Props & { hint?: string }) {
   return (
     <ControlSlider
       label="Balls per second" value={rapidFire.ballsPerSecond} min={1} max={30} step={1} precision={0} unit="/s"
-      hint="Optimal picks its arc and speed so that a fast burst scores the most. Use 1 for single shots."
+      hint={hint}
       onChange={(ballsPerSecond) => onChange({ ...rapidFire, ballsPerSecond })}
     />
   );
 }
 
 /** The flywheel that has to keep up. */
-export function FlywheelFields({ rapidFire, onChange, ballMass, isCalibrated }: Props & {
+export function FlywheelFields({ rapidFire, onChange, ballMass, isCalibrated, recoveryHint = RECOVERY_HINT }: Props & {
   ballMass: number;
   /** Then the wheel's efficiency comes from the calibration. */
   isCalibrated: boolean;
+  recoveryHint?: string;
 }) {
   const { flywheel } = rapidFire;
   const setWheel = (changes: Partial<Flywheel>) => onChange({ ...rapidFire, flywheel: { ...flywheel, ...changes } });
@@ -30,7 +34,7 @@ export function FlywheelFields({ rapidFire, onChange, ballMass, isCalibrated }: 
     <>
       <ControlSlider
         label="Recovery time" value={Math.round(flywheel.recovery * 1000)} min={20} max={500} step={5} precision={0} unit="ms"
-        hint="After one ball, until the wheel has 90% of the lost speed back. The robot can measure it: see the Calibration tab."
+        hint={recoveryHint}
         onChange={(milliseconds) => setWheel({ recovery: milliseconds / 1000 })}
       />
       <label className="motor-field">

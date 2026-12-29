@@ -15,6 +15,7 @@ public class PacketHandler {
             "surface", SurfacePacket.class,
             "optimal", OptimalPacket.class,
             "calibrate", CalibratePacket.class,
+            "compare", ComparePacket.class,
             "shotTest", ShotTestPacket.class
     );
 

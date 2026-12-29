@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef } from "react";
-import { PHONE } from "./useMediaQuery";
+import { NARROW } from "./useMediaQuery";
 
-/** On a phone a result is far below its button: brings it on screen. */
-function scrollToOnPhone(element: Element | null) {
-  if (!window.matchMedia(PHONE).matches) return;
+/** In one column a result is far below its button: brings it on screen. */
+function scrollToInColumn(element: Element | null) {
+  if (!window.matchMedia(NARROW).matches) return;
   const isCalm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   element?.scrollIntoView({ behavior: isCalm ? "auto" : "smooth", block: "start" });
 }
@@ -12,7 +12,7 @@ function scrollToOnPhone(element: Element | null) {
 export function useScrollToProgress() {
   const resultRef = useRef<HTMLDivElement>(null);
   // In the next frame the progress is drawn, so there is something to scroll to
-  const scroll = useCallback(() => requestAnimationFrame(() => scrollToOnPhone(resultRef.current)), []);
+  const scroll = useCallback(() => requestAnimationFrame(() => scrollToInColumn(resultRef.current)), []);
   return [resultRef, scroll] as const;
 }
 
@@ -27,7 +27,7 @@ export function useScrollToResult(result: unknown) {
   useEffect(() => {
     if (!isExpected.current) return;
     isExpected.current = false;
-    scrollToOnPhone(resultRef.current);
+    scrollToInColumn(resultRef.current);
   }, [result]);
   return [resultRef, expect] as const;
 }
