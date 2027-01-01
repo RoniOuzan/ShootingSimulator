@@ -39,12 +39,21 @@ class JsonTest {
                 { "type": "CIRCLE", "id": "a", "name": "lip", "center": { "x": -0.45, "y": 2.15 }, "radius": 0.08 },
                 { "type": "POLYGON", "id": "b", "name": "wall", "vertices": [{ "x": -1.6, "y": 0 }, { "x": -1.4, "y": 0 }, { "x": -1.5, "y": 1 }] }],
               "resolutionMode": "FAST", "settings": "{\\"quote\\": \\"\\\\n \\u05d0 \\/\\"}\\n\\t",
-              "mechanism": { "pitchAtZero": 90, "pitchPerHoodDegree": -1 }, "landingHeight": 2, "fitDrag": true, "fitLift": false,
+              "mechanism": { "pitchAtZero": 90, "pitchPerHoodDegree": -1 }, "floorHeight": 0.075, "targetHeight": 2,
+              "fitDrag": true, "fitLift": false, "fitHood": true, "leaveOut": true,
               "shots": [
-                { "distance": 1.5, "radialVelocity": 0, "hood": 18, "wheelSpeed": 10.72, "miss": 0.05 },
-                { "distance": 2.5, "radialVelocity": 0, "hood": 22, "wheelSpeed": 11.44, "miss": -0.19 },
-                { "distance": 3.5, "radialVelocity": 0, "hood": 26, "wheelSpeed": 12.47, "miss": -0.16 },
-                { "distance": 4.5, "radialVelocity": 0, "hood": 30, "wheelSpeed": 13.67, "miss": 0.18 }]
+                { "distance": 1.5, "radialVelocity": 0, "hood": 18, "wheelSpeed": 10.72, "miss": 0.05, "landingHeight": 2 },
+                { "distance": 1.5, "radialVelocity": 0, "hood": 24, "wheelSpeed": 10.17, "miss": 0.22, "landingHeight": 2 },
+                { "distance": 2.5, "radialVelocity": 0, "hood": 22, "wheelSpeed": 11.44, "miss": -0.19, "landingHeight": 2 },
+                { "distance": 2.5, "radialVelocity": 0, "hood": 28, "wheelSpeed": 11.22, "miss": 0.26, "landingHeight": 2 },
+                { "distance": 3.5, "radialVelocity": 0, "hood": 26, "wheelSpeed": 12.47, "miss": -0.16, "landingHeight": 2 },
+                { "distance": 3.5, "radialVelocity": 0, "hood": 32, "wheelSpeed": 11.77, "miss": -0.05, "landingHeight": 2 },
+                { "distance": 4.5, "radialVelocity": 0, "hood": 30, "wheelSpeed": 13.67, "miss": 0.18, "landingHeight": 2 },
+                { "distance": 4.5, "radialVelocity": 0, "hood": 36, "wheelSpeed": 12.71, "miss": -0.03, "landingHeight": 2 },
+                { "distance": 2.5, "radialVelocity": -1.5, "hood": 17, "wheelSpeed": 10.49, "miss": 0.03, "landingHeight": 2 },
+                { "distance": 2.5, "radialVelocity": 1.5, "hood": 21, "wheelSpeed": 15.35, "miss": -0.17, "landingHeight": 2 },
+                { "distance": 3.5, "radialVelocity": -1.5, "hood": 25, "wheelSpeed": 11.15, "miss": 0.12, "landingHeight": 2 },
+                { "distance": 3.5, "radialVelocity": 2.5, "hood": 29, "wheelSpeed": 16.58, "miss": -0.1, "landingHeight": 2 }]
             }""";
 
     @ParameterizedTest

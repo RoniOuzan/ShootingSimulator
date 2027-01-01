@@ -3,8 +3,10 @@ import { Close } from "../components/Icons";
 import {
   SHOT_FIELDS,
   emptyRow,
+  otherHeight,
   parseCsv,
   toCsv,
+  type MeasuredAt,
   type ShotResult,
   type ShotField,
   type ShotRow,
@@ -14,6 +16,8 @@ interface Props {
   rows: ShotRow[];
   setRows: (rows: ShotRow[]) => void;
   onLoadExample: () => void;
+  /** Where the landings were measured of rows that don't say so themselves. */
+  measuredAt: MeasuredAt | null;
   /** The last calibration's result for each row it used, by row id; empty when the shots have changed since. */
   resultOfRow: Map<string, ShotResult>;
 }
@@ -28,7 +32,7 @@ const COLUMNS: { field: ShotField; label: string; unit: string; hint: string }[]
 
 const fmt = (v: number | null | undefined, digits: number) => (v == null ? "—" : v.toFixed(digits));
 
-export default function ShotTable({ rows, setRows, onLoadExample, resultOfRow }: Props) {
+export default function ShotTable({ rows, setRows, onLoadExample, measuredAt, resultOfRow }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
@@ -36,6 +40,11 @@ export default function ShotTable({ rows, setRows, onLoadExample, resultOfRow }:
 
   const update = (id: string, field: ShotField, value: string) =>
     setRows(rows.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+
+  const switchHeight = (row: ShotRow, at: MeasuredAt) => {
+    const landedAt = otherHeight(at);
+    setRows(rows.map((r) => (r.id === row.id ? { ...r, landedAt: landedAt === measuredAt ? undefined : landedAt } : r)));
+  };
 
   /** Adds the shots in this text, and returns whether there were any. */
   const importText = (text: string, nothingRead: string) => {
@@ -133,6 +142,7 @@ export default function ShotTable({ rows, setRows, onLoadExample, resultOfRow }:
                     <span className="th-sub">{c.unit}</span>
                   </th>
                 ))}
+                <th title="Where this landing was measured. Tap to switch.">At</th>
                 <th title="Launch pitch from the hood angle">Pitch<span className="th-sub">°</span></th>
                 <th title="Exit speed that lands the shot where it did">Exit<span className="th-sub">m/s</span></th>
                 <th title="Exit speed ÷ wheel speed">Efficiency</th>
@@ -143,10 +153,11 @@ export default function ShotTable({ rows, setRows, onLoadExample, resultOfRow }:
             <tbody>
               {rows.map((r, i) => {
                 const s = resultOfRow.get(r.id);
+                const at = r.landedAt ?? measuredAt;
                 const off = s?.residual == null ? null : s.residual * 100;
                 const tone = off == null ? "var(--status-bad)" : Math.abs(off) <= 10 ? "var(--status-good)" : Math.abs(off) <= 25 ? "var(--status-warn)" : "var(--status-bad)";
                 return (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={s?.leftOut ? "left-out" : undefined}>
                     <td className="na">
                       {i + 1}
                       {r.robotShot && (
@@ -166,6 +177,17 @@ export default function ShotTable({ rows, setRows, onLoadExample, resultOfRow }:
                         />
                       </td>
                     ))}
+                    <td>
+                      {at && (
+                        <button
+                          className={`shot-at ${r.landedAt && r.landedAt !== measuredAt ? "differs" : ""}`}
+                          onClick={() => switchHeight(r, at)}
+                          aria-label={`Shot ${i + 1} landing measured ${at === "FLOOR" ? "on the floor" : "at the target's height"}, switch`}
+                        >
+                          {at === "FLOOR" ? "floor" : "target"}
+                        </button>
+                      )}
+                    </td>
                     <td className="num">{fmt(s?.pitch, 1)}</td>
                     <td className="num">{fmt(s?.exitSpeed, 2)}</td>
                     <td className="num">{fmt(s?.eta, 3)}</td>
@@ -173,6 +195,7 @@ export default function ShotTable({ rows, setRows, onLoadExample, resultOfRow }:
                       {s ? (
                         <span className="off" style={{ color: tone }} title={off == null ? "The model cannot land this shot there" : undefined}>
                           {off == null ? "can't fit" : `${off > 0 ? "+" : ""}${off.toFixed(0)}`}
+                          {s.leftOut && <span className="th-sub">left out</span>}
                         </span>
                       ) : (
                         <span className="na">—</span>

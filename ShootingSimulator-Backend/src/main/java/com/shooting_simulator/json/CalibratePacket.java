@@ -3,11 +3,12 @@ package com.shooting_simulator.json;
 import com.shooting_simulator.simulation.calibration.CalibrationShot;
 import com.shooting_simulator.simulation.calibration.Calibrator;
 import com.shooting_simulator.simulation.calibration.Mechanism;
+import com.shooting_simulator.simulation.calibration.Mistake;
 import com.shooting_simulator.simulation.records.PhysicalValues;
 
 import java.util.List;
 
-/** Fits the wheel efficiency (and, when asked, drag and lift) to real shots. Replies with {@code calibrationResults}. */
+/** Fits the wheel efficiency (and, when asked, drag, lift and the hood's real angle) to real shots. Replies with {@code calibrationResults}. */
 public class CalibratePacket implements DataPacket {
 
     /** {@code initialY} is the shooter's exit height. */
@@ -15,23 +16,30 @@ public class CalibratePacket implements DataPacket {
     public PhysicalValues physicalValues;
     public Mechanism mechanism;
 
-    /** Height at which each shot's miss was measured (m): the target's height, or the ball's radius for the floor. */
-    public double landingHeight;
+    /** The heights a landing can be measured at (m): the ball's radius for the floor, and the target's. Every shot says its own. */
+    public double floorHeight, targetHeight;
 
     public List<CalibrationShot> shots;
-    public boolean fitDrag;
-    public boolean fitLift;
+    public boolean fitDrag, fitLift;
+    /** Also find the angle the ball really leaves at. */
+    public boolean fitHood;
+    /** Leave out shots that land far from where all the others say. */
+    public boolean leaveOut;
 
     @Override
     public void handle(ReplySender replies) {
         try {
-            Calibrator calibrator = new Calibrator(this.origin.initialY(), this.landingHeight, this.physicalValues, this.mechanism, this.shots);
-            replies.send("calibrationResults", new Reply(calibrator.calibrate(this.fitDrag, this.fitLift), null));
+            double shooterHeight = this.origin.initialY();
+            Calibrator.CalibrationResult result = new Calibrator(shooterHeight, this.physicalValues, this.mechanism, this.shots)
+                    .calibrate(this.fitDrag, this.fitLift, this.fitHood, this.leaveOut);
+            Mistake.Suspicion suspicion = Mistake.find(shooterHeight, this.floorHeight, this.targetHeight, this.physicalValues,
+                    this.mechanism, this.shots, this.fitDrag, this.fitLift);
+            replies.send("calibrationResults", new Reply(result, suspicion, null));
         } catch (RuntimeException e) {
-            replies.send("calibrationResults", new Reply(null, e.getMessage()));
+            replies.send("calibrationResults", new Reply(null, null, e.getMessage()));
         }
     }
 
-    private record Reply(Calibrator.CalibrationResult result, String error) {
+    private record Reply(Calibrator.CalibrationResult result, Mistake.Suspicion suspicion, String error) {
     }
 }

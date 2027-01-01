@@ -2,14 +2,15 @@ import type { ReactNode } from "react";
 import { CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from "recharts";
 import { CHART, axisProps, legendStyle } from "../components/chartTheme";
 import { ChartTooltip } from "../components/ChartParts";
-import { liftFromSpin, liftValueOf, type AerodynamicParams } from "../types";
+import { liftFromSpin, liftValueOf, type AerodynamicParams, type HardwareLimits } from "../types";
 import type { ExportMechanism } from "../surface/mechanismExport";
-import { STATUS_LABEL, STATUS_TONE, isStanding, type CalibrationResult, type Determination, type Mechanism, type ParsedShot } from "./calibration";
+import { ENOUGH_AT_EACH_HEIGHT, STATUS_LABEL, STATUS_TONE, isStanding, realMechanism, type CalibrationResult, type Determination, type Mechanism, type ParsedShot } from "./calibration";
 
 interface Props {
   result: CalibrationResult;
   shots: ParsedShot[];
   aerodynamics: AerodynamicParams;
+  hardware: HardwareLimits;
   onApply: (values: Partial<AerodynamicParams>) => void;
   /** The hood-to-pitch line in the settings now (the fit used result.mechanism). */
   currentMechanism: Mechanism;
@@ -25,8 +26,7 @@ const round = (v: number, digits: number) => Number(v.toFixed(digits));
 /** The export's calibration from this fit, rounded to what matters. */
 function toExportMechanism(result: CalibrationResult): ExportMechanism {
   return {
-    pitchAtZero: result.mechanism.pitchAtZero,
-    pitchPerHoodDegree: result.mechanism.pitchPerHoodDegree,
+    ...realMechanism(result),
     hoodRef: round(result.eta.hoodRef, 2),
     efficiencyAtRef: round(result.eta.atRef, 5),
     efficiencyPerHoodDegree: round(result.eta.slope, 6),
@@ -67,11 +67,40 @@ function FlightStat({ label, d, current, digits }: { label: string; d: Determina
   );
 }
 
+/** How far off the hood's angle is, or how to find out. */
+function HoodStat({ d }: { d: Determination }) {
+  const offset = round(d.value, 1);
+  const signed = (v: number) => (round(v, 1) === 0 ? "0°" : `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}°`);
+  if (d.status === "KEPT" || d.low == null || d.high == null) {
+    return (
+      <div className="stat">
+        <span className="stat-label">Hood's real angle</span>
+        <span className="stat-value">?</span>
+        <span className="calib-status" style={{ color: STATUS_TONE.LOOSE }}>not checked</span>
+        <span className="hint">
+          {d.status === "KEPT" ? "tick it under “Also fit”" : `needs ${ENOUGH_AT_EACH_HEIGHT} or more shots measured on the floor and at the target's height`}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="stat">
+      <span className="stat-label">Hood's real angle</span>
+      <span className="stat-value">{usable(d) ? signed(d.value) : "?"}</span>
+      <span className="calib-status" style={{ color: STATUS_TONE[d.status] }}>{STATUS_LABEL[d.status]}</span>
+      <span className="hint">
+        {usable(d) && Math.abs(offset) >= 0.1 && `the ball leaves ${offset > 0 ? "steeper" : "flatter"} than the hood says; `}
+        fits from {signed(d.low)} to {signed(d.high)}
+      </span>
+    </div>
+  );
+}
+
 export default function CalibrationResults({
-  result, shots, aerodynamics, onApply, currentMechanism, exportMechanism, onUseInExport, children,
+  result, shots, aerodynamics, hardware, onApply, currentMechanism, exportMechanism, onUseInExport, children,
 }: Props) {
-  const standing = result.shots.flatMap((s, i) => (s.eta != null && shots[i] && isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
-  const driving = result.shots.flatMap((s, i) => (s.eta != null && shots[i] && !isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
+  const standing = result.shots.flatMap((s, i) => (s.eta != null && !s.leftOut && shots[i] && isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
+  const driving = result.shots.flatMap((s, i) => (s.eta != null && !s.leftOut && shots[i] && !isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
   const line = [
     { hood: result.minHood, fit: result.etaAtMinHood },
     { hood: result.maxHood, fit: result.etaAtMaxHood },
@@ -98,6 +127,7 @@ export default function CalibrationResults({
   const hasChanges = changeNames.length > 0;
 
   const slope = result.eta.slope;
+  const movedLimit = (limit: number) => round(limit + result.hoodOffset.value, 1);
 
   // The robot export's hood and wheel conversion.
   const forExport = toExportMechanism(result);
@@ -112,7 +142,7 @@ export default function CalibrationResults({
   const alreadyInExport = exportBlocker == null && exportMechanism != null && sameConversion(exportMechanism, forExport);
   const sign = (v: number) => (v < 0 ? "−" : "+");
   const conversion = [
-    `pitch      = ${fitMechanism.pitchAtZero} ${sign(fitMechanism.pitchPerHoodDegree)} ${Math.abs(fitMechanism.pitchPerHoodDegree)} × hood`,
+    `pitch      = ${forExport.pitchAtZero} ${sign(forExport.pitchPerHoodDegree)} ${Math.abs(forExport.pitchPerHoodDegree)} × hood`,
     `efficiency = ${forExport.efficiencyAtRef} ${sign(forExport.efficiencyPerHoodDegree)} ${Math.abs(forExport.efficiencyPerHoodDegree)} × (hood − ${forExport.hoodRef})`
       + `   (held outside hood ${forExport.minHood}° to ${forExport.maxHood}°)`,
     "wheel surface speed = exit speed / efficiency",
@@ -127,7 +157,7 @@ export default function CalibrationResults({
         <header className="panel-header">
           <h3 className="panel-title">Result</h3>
           <span className="panel-sub">
-            {result.explainedShots} of {shots.length} shots explained · typical miss {(result.rms * 100).toFixed(1)} cm
+            {result.explainedShots} of {shots.length} shots used · typical miss {(result.rms * 100).toFixed(1)} cm
           </span>
         </header>
 
@@ -151,6 +181,7 @@ export default function CalibrationResults({
             current={sameShape ? currentLift : null}
             digits={spinLift ? 2 : 3}
           />
+          <HoodStat d={result.hoodOffset} />
           <div className="stat">
             <span className="stat-label">Typical miss after fitting</span>
             <span className="stat-value">
@@ -160,6 +191,13 @@ export default function CalibrationResults({
             <span className="hint">your measuring error, and how much the balls differ</span>
           </div>
         </div>
+
+        {usable(result.hoodOffset) && Math.abs(result.hoodOffset.value) >= 0.5 && (
+          <p className="hint calib-limits">
+            Did you take the pivot limits in Settings ({hardware.minAngle}° to {hardware.maxAngle}°) from the hood? Then make
+            them {movedLimit(hardware.minAngle)}° to {movedLimit(hardware.maxAngle)}°, as the ball's angle is what counts.
+          </p>
+        )}
 
         <div className="calib-actions">
           <button className="calculate-btn" onClick={() => onApply(changes)} disabled={!hasChanges}>

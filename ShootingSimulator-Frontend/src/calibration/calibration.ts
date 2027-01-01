@@ -12,6 +12,8 @@ export interface ShotRow {
   wheelSpeed: string;
   /** Where the ball crossed the measurement height, relative to the mark: + long, − short (cm). */
   missCm: string;
+  /** Where this landing was measured, if not where most of them were. */
+  landedAt?: MeasuredAt;
   /** The number and time the robot logged this shot with, to find it in the notes of where the shots landed. */
   robotShot?: { number: string; time: string };
   /** How long the wheel took to get 90% of its speed back (ms), if the robot saw it. */
@@ -29,6 +31,7 @@ export interface ParsedShot {
   hood: number;
   wheelSpeed: number;
   miss: number; // m
+  landingHeight: number; // m
 }
 
 /** pitch = pitchAtZero + pitchPerHoodDegree × hood */
@@ -44,6 +47,9 @@ export const MECHANISM_PRESETS: { id: string; label: string; mechanism: Mechanis
 ];
 
 export type MeasuredAt = "TARGET" | "FLOOR";
+export const otherHeight = (at: MeasuredAt): MeasuredAt => (at === "TARGET" ? "FLOOR" : "TARGET");
+/** As the solver: fewer shots at one of the heights don't show the hood's angle. */
+export const ENOUGH_AT_EACH_HEIGHT = 4;
 
 export type Status = "KEPT" | "FITTED" | "LOOSE" | "UNDETERMINED";
 
@@ -60,6 +66,8 @@ export interface ShotResult {
   eta: number | null;
   predictedMiss: number | null;
   residual: number | null;
+  /** It landed too far from where all the others say, so it was not used. */
+  leftOut: boolean;
 }
 
 /** One standard deviation. low to high holds the real error 8 times out of 10; if it is not known, only that it is below high. */
@@ -84,9 +92,11 @@ export interface CalibrationResult {
   drag: Determination;
   /** The lift is the spin (rps per m/s) for a BALL, otherwise the lift coefficient. */
   lift: Determination;
+  /** How many degrees steeper the ball leaves than the hood says. UNDETERMINED without a range: not measured at two heights. */
+  hoodOffset: Determination;
   /** The shape this was fitted for. */
   shape: ProjectileShape;
-  /** The hood-to-pitch line the efficiency was fitted with. */
+  /** The hood-to-pitch line that was asked for: what the hood says, without hoodOffset. */
   mechanism: Mechanism;
   eta: { hoodRef: number; atRef: number; slope: number };
   minHood: number;
@@ -107,8 +117,13 @@ export interface CalibrationResult {
   errors: ShooterErrors | null;
 }
 
+/** What is wrong with all the shots at once. */
+export type Mistake = "HEIGHT" | "METERS" | "LANDING_SIGN" | "DRIVING_SIGN" | "HOOD_FROM_VERTICAL" | "ONE_ROW_LOW" | "ONE_ROW_HIGH";
+
 export interface CalibrationReply {
   result: CalibrationResult | null;
+  /** The shots agree this many times better with this mistake undone. */
+  suspicion: { mistake: Mistake; closer: number } | null;
   error: string | null;
 }
 
@@ -139,15 +154,21 @@ export interface ParsedShots {
   problem: string | null;
 }
 
-/** The shots as numbers, or the first problem found. Rows without a landing are left out. */
-export function parseShots(rows: ShotRow[]): ParsedShots {
+export const hasLanding = (row: ShotRow) => row.missCm.trim() !== "";
+
+/**
+ * The shots as numbers, or the first problem found. Rows without a landing are left out.
+ *
+ * @param measuredAt where the landings were measured of rows that don't say so themselves
+ */
+export function parseShots(rows: ShotRow[], measuredAt: MeasuredAt | null, heights: Record<MeasuredAt, number>): ParsedShots {
   const shots: ParsedShot[] = [];
   const rowIds: string[] = [];
   const failed = (problem: string): ParsedShots => ({ shots: [], rowIds: [], withoutLanding: 0, problem });
 
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    if (r.missCm.trim() === "") continue;
+    if (!hasLanding(r)) continue;
     const values = SHOT_FIELDS.map((f) => toNumber(r[f]));
     if (values.some((v) => !Number.isFinite(v))) {
       return failed(`Shot ${i + 1} has an empty or non-numeric cell.`);
@@ -156,7 +177,9 @@ export function parseShots(rows: ShotRow[]): ParsedShots {
     if (distance <= 0 || wheelSpeed <= 0) {
       return failed(`Shot ${i + 1} needs a positive distance and wheel speed.`);
     }
-    shots.push({ distance, radialVelocity, hood, wheelSpeed, miss: missCm / 100 });
+    const at = r.landedAt ?? measuredAt;
+    if (at == null) return failed("Choose where you measured the landings: on the floor or at the target's height.");
+    shots.push({ distance, radialVelocity, hood, wheelSpeed, miss: missCm / 100, landingHeight: heights[at] });
     rowIds.push(r.id);
   }
   if (shots.length === 0) return failed(rows.length === 0 ? "Add at least one shot." : "Fill in where the shots landed.");
@@ -166,7 +189,7 @@ export function parseShots(rows: ShotRow[]): ParsedShots {
 /** The columns of a CSV file with a header: what the robot's ShotLogger writes (shotLoggerExport.ts) and toCsv copies. */
 const CSV_COLUMNS = {
   shot: "shot", time: "time",
-  distance: "distance_m", radialVelocity: "radial_velocity_mps", hood: "hood_deg", wheelSpeed: "wheel_speed_mps", recovery: "recovery_ms", speedLost: "speed_lost_percent", missCm: "miss_cm",
+  distance: "distance_m", radialVelocity: "radial_velocity_mps", hood: "hood_deg", wheelSpeed: "wheel_speed_mps", recovery: "recovery_ms", speedLost: "speed_lost_percent", missCm: "miss_cm", landedAt: "measured_at",
 } as const;
 type CsvColumn = keyof typeof CSV_COLUMNS;
 
@@ -207,6 +230,7 @@ export function parseCsv(text: string): { rows: ShotRow[]; skipped: number } {
         hood: number("hood"),
         wheelSpeed: number("wheelSpeed"),
         missCm: number("missCm"),
+        ...(["FLOOR", "TARGET"].includes(cell("landedAt").toUpperCase()) && { landedAt: cell("landedAt").toUpperCase() as MeasuredAt }),
         robotShot,
         ...(isNumber(number("recovery")) && { recoveryMs: Number(number("recovery")) }),
         ...(isNumber(number("speedLost")) && { speedLostPercent: Number(number("speedLost")) }),
@@ -231,7 +255,7 @@ export const toCsv = (rows: ShotRow[]) =>
       const cells: Record<CsvColumn, string | number> = {
         shot: r.robotShot?.number ?? "", time: r.robotShot?.time ?? "",
         distance: r.distance, radialVelocity: r.radialVelocity, hood: r.hood, wheelSpeed: r.wheelSpeed,
-        recovery: r.recoveryMs ?? "", speedLost: r.speedLostPercent ?? "", missCm: r.missCm,
+        recovery: r.recoveryMs ?? "", speedLost: r.speedLostPercent ?? "", missCm: r.missCm, landedAt: r.landedAt?.toLowerCase() ?? "",
       };
       return (Object.keys(CSV_COLUMNS) as CsvColumn[]).map((column) => cells[column]).join(",");
     }),
@@ -263,10 +287,51 @@ function measured(values: (number | undefined)[]): Measured | null {
   return { median, uncertainty: count < 2 ? null : (1.25 * spread) / Math.sqrt(count), count };
 }
 
+export interface Entered {
+  rows: ShotRow[];
+  mechanism: Mechanism;
+  measuredAt: MeasuredAt | null;
+}
+
+/** What was entered, with this mistake undone the way the solver tried it. */
+export function undo(mistake: Mistake, entered: Entered): Entered {
+  const { rows, mechanism, measuredAt } = entered;
+  const times = (text: string, factor: number) => (Number.isFinite(toNumber(text)) ? String(Number((Number(text) * factor).toFixed(4))) : text);
+  const withLanding = rows.filter(hasLanding);
+  const landingsFrom = (further: number) => rows.map((row) => {
+    if (!hasLanding(row)) return row;
+    const from = withLanding[withLanding.indexOf(row) + further];
+    return { ...row, missCm: from?.missCm ?? "", landedAt: from?.landedAt };
+  });
+  switch (mistake) {
+    case "HEIGHT":
+      return { ...entered, measuredAt: measuredAt && otherHeight(measuredAt), rows: rows.map((r) => (r.landedAt ? { ...r, landedAt: otherHeight(r.landedAt) } : r)) };
+    case "METERS":
+      return { ...entered, rows: rows.map((r) => ({ ...r, missCm: times(r.missCm, 100) })) };
+    case "LANDING_SIGN":
+      return { ...entered, rows: rows.map((r) => ({ ...r, missCm: times(r.missCm, -1) })) };
+    case "DRIVING_SIGN":
+      return { ...entered, rows: rows.map((r) => ({ ...r, radialVelocity: times(r.radialVelocity, -1) })) };
+    case "HOOD_FROM_VERTICAL":
+      return { ...entered, mechanism: { pitchAtZero: 90 - mechanism.pitchAtZero, pitchPerHoodDegree: -mechanism.pitchPerHoodDegree } };
+    case "ONE_ROW_LOW":
+      return { ...entered, rows: landingsFrom(1) };
+    case "ONE_ROW_HIGH":
+      return { ...entered, rows: landingsFrom(-1) };
+  }
+}
+
+/** The hood-to-pitch line with the ball's real angle. */
+export const realMechanism = (result: CalibrationResult): Mechanism => ({
+  pitchAtZero: Number((result.mechanism.pitchAtZero + result.hoodOffset.value).toFixed(2)),
+  pitchPerHoodDegree: result.mechanism.pitchPerHoodDegree,
+});
+
 /**
  * Example shots from a made-up shooter (generated by the backend's CalibratorTest generator): hood measured from
- * vertical, efficiency 0.62 + 0.003 per degree from 25°, drag 0.6, spin 1.4, measured at the target height, with
- * the default config's 0.5 m shooter and 2.0 m target, plus 3 cm of measurement noise (generator seed 10).
+ * vertical, efficiency 0.62 + 0.003 per degree from 25°, drag 0.6, spin 1.4, with the default config's 0.5 m shooter
+ * and 2.0 m target, plus 3 cm of measurement noise (generator seed 10). Measured at the target height, the last ones
+ * on the floor.
  */
 const EXAMPLE: [number, number, number, number, number][] = [
   [1.5, 0, 18, 10.72, 5], [1.5, 0, 18, 10.49, -2], [1.5, 0, 24, 10.17, 22], [1.5, 0, 24, 10.2, 19],
@@ -276,17 +341,22 @@ const EXAMPLE: [number, number, number, number, number][] = [
   [2.5, 1.5, 17, 10.49, 3], [2.5, -1.5, 21, 15.35, -17], [3.5, 1.5, 25, 11.15, 12],
   [3.5, -2.5, 29, 16.58, -10], [4.5, 2.5, 29, 11.0, 1], [4.5, -1.5, 33, 15.07, 1],
 ];
+const EXAMPLE_ON_FLOOR: typeof EXAMPLE = [
+  [2.5, 0, 18, 10.57, -24], [3, 0, 18, 11.95, -18], [3.5, 0, 26, 11.12, 13], [4.5, 0, 26, 12.66, -6],
+  [4.5, 0, 34, 10.84, -11], [5.5, 0, 34, 12.15, -20],
+];
 
 export const EXAMPLE_MECHANISM: Mechanism = { pitchAtZero: 90, pitchPerHoodDegree: -1 };
 
 export const exampleRows = (): ShotRow[] =>
-  EXAMPLE.map(([distance, radialVelocity, hood, wheelSpeed, missCm]) => ({
+  [...EXAMPLE, ...EXAMPLE_ON_FLOOR].map(([distance, radialVelocity, hood, wheelSpeed, missCm], i) => ({
     id: newRowId(),
     distance: String(distance),
     radialVelocity: String(radialVelocity),
     hood: String(hood),
     wheelSpeed: String(wheelSpeed),
     missCm: String(missCm),
+    ...(i >= EXAMPLE.length && { landedAt: "FLOOR" as const }),
   }));
 
 export const STATUS_LABEL: Record<Status, string> = {

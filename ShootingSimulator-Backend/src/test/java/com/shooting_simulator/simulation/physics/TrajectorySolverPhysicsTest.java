@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.time.Duration;
 import java.util.List;
 
 import static com.shooting_simulator.TestFixtures.*;
@@ -246,6 +247,16 @@ class TrajectorySolverPhysicsTest {
         for (int i = 0; i < path.size(); i++) assertEquals(i * TrajectorySolver.SAMPLE_PERIOD, path.get(i).getTime(), 1e-9);
         assertTrue(path.get(path.size() - 1).getPosition().getY() < 0 && path.get(path.size() - 2).getPosition().getY() >= 0);
         for (int i = 1; i < t.getSamples().size(); i++) assertTrue(t.getSamples().get(i).getTime() > t.getSamples().get(i - 1).getTime(), "in order");
+    }
+
+    /** Without drag nothing slows it down, and its lift is more than its weight. */
+    @Test
+    void aShotThatWouldFlyLoopsForeverEnds() {
+        PhysicalValues spinning = physical(0, 90, 1, 60, 0, 5, "BALL");
+        TrajectorySolver solver = solver(4, 0, spinning, List.of());
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            for (int speed = 30; speed <= 60; speed += 5) solver.simulateTrajectory(speed, Rotation2d.fromDegrees(0), false, true, false);
+        });
     }
 
     @Test
