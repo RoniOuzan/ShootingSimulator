@@ -53,6 +53,7 @@ export default function CalibrationView({
   const [fitDrag, setFitDrag] = usePersistedState("calibration_fitDrag", true);
   const [fitLift, setFitLift] = usePersistedState("calibration_fitLift", true);
   const [fitHood, setFitHood] = usePersistedState("calibration_fitHood", true);
+  const [fitWheelSpeed, setFitWheelSpeed] = usePersistedState("calibration_fitWheelSpeed", true);
   const [leaveOut, setLeaveOut] = usePersistedState("calibration_leaveOut", true);
 
   // The shots the last reply was fitted to
@@ -94,6 +95,7 @@ export default function CalibrationView({
           fitDrag,
           fitLift,
           fitHood,
+          fitWheelSpeed,
           leaveOut,
         },
       },
@@ -166,16 +168,17 @@ export default function CalibrationView({
               Measure where each ball first touches the floor, and choose “Floor” as where you measured.
             </li>
             <li>
-              <b>Standing shots:</b> 2 shots at each of 3–4 hood angles, from different distances. They give the
-              wheel efficiency and roughly the drag. Any wheel speed is fine; it does not have to score.
+              <b>Standing shots:</b> at each of 4 hood angles one with a slow and one with a fast wheel, 4 m/s or more
+              apart, as slow and as fast as your shots get. They give the wheel efficiency, which can differ between close
+              and far, and roughly the drag. They don't have to score.
             </li>
             <li>
               <b>Driving shots:</b> about 6 shots while driving toward and away from the mark at 1–2.5 m/s. Only these
               show the projectile's lift; standing shots cannot tell it apart from the wheel efficiency.
             </li>
             <li>
-              <b>The hood's real angle:</b> about 6 more standing shots at 3 hood angles, measured where the ball crosses
-              the target's height. Film them from the side. Most hoods shoot a few degrees off what they say, which the
+              <b>The hood's real angle:</b> about 6 more standing shots at 3 hood angles, again slow and fast, measured where
+              the ball crosses the target's height. Film them from the side. Most hoods shoot a few degrees off what they say, which the
               floor alone can't show. Then switch these shots from “floor” to “target” in the table.
             </li>
             <li>
@@ -312,6 +315,13 @@ export default function CalibrationView({
           <label className="calib-check">
             <input type="checkbox" checked={fitHood} onChange={(e) => setFitHood(e.target.checked)} />
             Hood's real angle <span className="hint">{onFloor} floor · {shots.length - onFloor} target</span>
+          </label>
+          <label className="calib-check">
+            <input type="checkbox" checked={fitWheelSpeed} onChange={(e) => setFitWheelSpeed(e.target.checked)} />
+            Slow and fast wheel
+            {shots.length > 0 && (
+              <span className="hint">{Math.min(...shots.map((s) => s.wheelSpeed)).toFixed(1)} to {Math.max(...shots.map((s) => s.wheelSpeed)).toFixed(1)} m/s</span>
+            )}
           </label>
           <p className="hint">The wheel efficiency is always fitted. Unticked values stay as they are.</p>
         </div>

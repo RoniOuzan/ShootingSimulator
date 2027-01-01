@@ -14,9 +14,13 @@ import com.shooting_simulator.util.math.geometry.Translation2d;
  *
  * <pre>
  * pitch (deg)  = PITCH_AT_HOOD_ZERO + PITCH_PER_HOOD_DEGREE * hood (deg)
- * exit speed   = efficiency(hood) * wheel surface speed
+ * exit speed   = efficiency(hood) * wheel surface speed + EXTRA_EXIT_SPEED
  * efficiency   = EFFICIENCY_AT_REF + EFFICIENCY_PER_HOOD_DEGREE * (hood - HOOD_REF)
  * </pre>
+ *
+ * EXTRA_EXIT_SPEED is there for shooters whose ball leaves with another share of the wheel's speed at a fast wheel than
+ * at a slow one; for the others it is 0 or close to it. It means nothing by itself: far below the calibrated wheel
+ * speeds the formula does not hold.
  *
  * The efficiency is a line fitted to the calibration's shots; outside the hood angles they covered it is held at
  * its edge value rather than extrapolated. Wheel surface speed = wheel rotations per second * 2 pi * wheel radius.
@@ -29,6 +33,8 @@ public final class ShooterMechanism {
     public static final double HOOD_REF = 25.0;
     public static final double EFFICIENCY_AT_REF = 0.62;
     public static final double EFFICIENCY_PER_HOOD_DEGREE = 0.003;
+    /** m/s */
+    public static final double EXTRA_EXIT_SPEED = 0.8;
     public static final double MIN_CALIBRATED_HOOD = 17.0;
     public static final double MAX_CALIBRATED_HOOD = 36.0;
 
@@ -62,7 +68,7 @@ public final class ShooterMechanism {
     // EXIT SPEED <-> WHEEL SURFACE SPEED
     // =========================================================================
 
-    /** Exit speed / wheel surface speed at this hood angle. */
+    /** How much of the wheel's surface speed the ball gets at this hood angle, on top of EXTRA_EXIT_SPEED. */
     public static double efficiency(double hoodDegrees) {
         double hood = Math.max(MIN_CALIBRATED_HOOD, Math.min(MAX_CALIBRATED_HOOD, hoodDegrees));
         return EFFICIENCY_AT_REF + EFFICIENCY_PER_HOOD_DEGREE * (hood - HOOD_REF);
@@ -74,11 +80,11 @@ public final class ShooterMechanism {
     }
 
     public static double wheelSurfaceSpeed(double exitSpeed, double hoodDegrees) {
-        return exitSpeed / efficiency(hoodDegrees);
+        return Math.max(0, exitSpeed - EXTRA_EXIT_SPEED) / efficiency(hoodDegrees);
     }
 
     public static double exitSpeed(double wheelSurfaceSpeed, double hoodDegrees) {
-        return efficiency(hoodDegrees) * wheelSurfaceSpeed;
+        return efficiency(hoodDegrees) * wheelSurfaceSpeed + EXTRA_EXIT_SPEED;
     }
 
     // =========================================================================
@@ -87,13 +93,13 @@ public final class ShooterMechanism {
 
     /**
      * The hood angle and wheel surface speed for a preset, and their feedforward by the chain rule:
-     * d(hood)/dt = d(pitch)/dt / PITCH_PER_HOOD_DEGREE, and since exit = efficiency(hood) * wheel,
+     * d(hood)/dt = d(pitch)/dt / PITCH_PER_HOOD_DEGREE, and since exit = efficiency(hood) * wheel + EXTRA_EXIT_SPEED,
      * d(wheel)/dt = (d(exit)/dt - wheel * d(efficiency)/d(hood) * d(hood)/dt) / efficiency(hood).
      */
     public static Setpoint toSetpoint(ShootingPreset preset) {
         double hood = hoodDegrees(preset.getPitch());
         double efficiency = efficiency(hood);
-        double wheel = preset.getVelocity() / efficiency;
+        double wheel = wheelSurfaceSpeed(preset.getVelocity(), hood);
         double hoodRate = Math.toDegrees(preset.getDPitch()) / PITCH_PER_HOOD_DEGREE;
         double wheelAcceleration = (preset.getDVelocity() - wheel * efficiencyPerHoodDegree(hood) * hoodRate) / efficiency;
         return new Setpoint(hood, wheel, hoodRate, wheelAcceleration, preset.isInRange());

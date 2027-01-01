@@ -40,7 +40,7 @@ class JsonTest {
                 { "type": "POLYGON", "id": "b", "name": "wall", "vertices": [{ "x": -1.6, "y": 0 }, { "x": -1.4, "y": 0 }, { "x": -1.5, "y": 1 }] }],
               "resolutionMode": "FAST", "settings": "{\\"quote\\": \\"\\\\n \\u05d0 \\/\\"}\\n\\t",
               "mechanism": { "pitchAtZero": 90, "pitchPerHoodDegree": -1 }, "floorHeight": 0.075, "targetHeight": 2,
-              "fitDrag": true, "fitLift": false, "fitHood": true, "leaveOut": true,
+              "fitDrag": true, "fitLift": false, "fitHood": true, "fitWheelSpeed": true, "leaveOut": true,
               "shots": [
                 { "distance": 1.5, "radialVelocity": 0, "hood": 18, "wheelSpeed": 10.72, "miss": 0.05, "landingHeight": 2 },
                 { "distance": 1.5, "radialVelocity": 0, "hood": 24, "wheelSpeed": 10.17, "miss": 0.22, "landingHeight": 2 },

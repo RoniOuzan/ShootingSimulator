@@ -22,6 +22,7 @@ import java.util.function.ToDoubleFunction;
 
 import static com.shooting_simulator.simulation.calibration.LandingFit.DRAG;
 import static com.shooting_simulator.simulation.calibration.LandingFit.EFFICIENCY;
+import static com.shooting_simulator.simulation.calibration.LandingFit.EXTRA_SPEED;
 import static com.shooting_simulator.simulation.calibration.LandingFit.HOOD_OFFSET;
 import static com.shooting_simulator.simulation.calibration.LandingFit.LIFT;
 import static com.shooting_simulator.simulation.calibration.LandingFit.PER_HOOD_DEGREE;
@@ -31,9 +32,10 @@ import static com.shooting_simulator.simulation.calibration.LandingFit.PER_HOOD_
  * <p>
  * Each shot says: with this hood angle and wheel speed, from here, the ball crossed this height this far from the mark.
  * With a flight model (drag, lift) that pins down the exit speed the ball really had, and so the wheel efficiency
- * {@code eta = exitSpeed / wheelSpeed} at that hood angle. Eta is modelled as a straight line over hood angle. Drag,
- * lift and how much steeper the ball leaves than the hood says are chosen, when asked, together with it: the values
- * under which every shot lands closest to where it really did ({@link LandingFit}).
+ * {@code eta = exitSpeed / wheelSpeed} at that hood angle. Eta is modelled as a straight line over hood angle, and when
+ * the shots can tell it also changes with wheel speed. Drag, lift and how much steeper the ball leaves than the hood
+ * says are chosen, when asked, together with it: the values under which every shot lands closest to where it really did
+ * ({@link LandingFit}).
  * <p>
  * Shots standing still barely tell lift (and only loosely drag) apart from eta; shots while driving do. The hood's
  * angle shows only when some shots were measured at another height than the rest. The result says how tightly each
@@ -57,10 +59,22 @@ public class Calibrator {
      */
     private static final double LIFT_COEFF_MAX = 0.6;
     private static final double HOOD_OFFSET_MAX = 10;
+    private static final double EXTRA_SPEED_MAX = 8;
+    /** The same for how much faster the ball leaves than the efficiency says, m/s. */
+    private static final double USUAL_EXTRA_SPEED = 1;
+    /**
+     * When the efficiency may change with wheel speed: when the shots tell it this exactly (m/s, one standard deviation),
+     * or when it is this many of those from 0. Never at one height, where it can hide a wrong hood angle or height.
+     */
+    private static final double TIGHT_EXTRA_SPEED = 0.25, LOOSE_EXTRA_SPEED = 0.5, CLEARLY_THERE = 3;
+    /** With fewer shots than this beyond the numbers that are fitted, they always agree and look exact. */
+    private static final int ENOUGH_FREEDOM = 3;
     /** How far off the hood's angle usually is, degrees. Without this, shots that say little about it move it for nothing. */
     private static final double USUAL_HOOD_OFFSET = 2.5;
     /** The same for the drag and lift in the settings, and how far off good shots are (m). Only to notice a {@link Mistake}. */
     private static final double USUAL_DRAG_OFFSET = 0.2, USUAL_LIFT_COEFF_OFFSET = 0.08, USUAL_MISS = 0.1;
+    /** How exactly people read a landing off the floor or a video, m. */
+    private static final double USUAL_READING_ERROR = 0.05;
 
     /** Ranges at most this wide count as fitted, and at most the loose one as loose. */
     private static final double TIGHT_DRAG = 0.4, LOOSE_DRAG = 0.8;
@@ -240,14 +254,13 @@ public class Calibrator {
         return new LandingFit(
                 (i, shooter) -> {
                     CalibrationShot shot = this.shots.get(i);
-                    double eta = shooter[EFFICIENCY] + shooter[PER_HOOD_DEGREE] * (shot.hood() - this.hoodRef);
-                    return landing(shot, this.mechanism.pitch(shot.hood()) + shooter[HOOD_OFFSET], eta * shot.wheelSpeed(),
+                    return landing(shot, this.mechanism.pitch(shot.hood()) + shooter[HOOD_OFFSET], exitSpeed(shot, shooter),
                             flight(shooter[DRAG], shooter[LIFT]));
                 },
                 this.shots.stream().mapToDouble(CalibrationShot::miss).toArray(),
-                new double[]{0.01, -1, 0, 0, -HOOD_OFFSET_MAX},
-                new double[]{20, 1, DRAG_MAX, liftMax, HOOD_OFFSET_MAX},
-                new double[]{1e-4, 1e-5, 1e-3, 1e-3 / coeffPerLift(), 0.01});
+                new double[]{0.01, -1, 0, 0, -HOOD_OFFSET_MAX, -EXTRA_SPEED_MAX},
+                new double[]{20, 1, DRAG_MAX, liftMax, HOOD_OFFSET_MAX, EXTRA_SPEED_MAX},
+                new double[]{1e-4, 1e-5, 1e-3, 1e-3 / coeffPerLift(), 0.01, 1e-3});
     }
 
     /** The shooter that explains these shots best, tried from a few flights: the nearest valley may not be the deepest. */
@@ -257,7 +270,7 @@ public class Calibrator {
         LandingFit.Solution best = null;
         for (double drag : drags) {
             EtaLine line = lineThroughShots(drag, lift);
-            double[] start = {0.6, 0, drag, lift, 0};
+            double[] start = {0.6, 0, drag, lift, 0, 0};
             if (line != null) {
                 start[EFFICIENCY] = line.at(this.hoodRef);
                 start[PER_HOOD_DEGREE] = free[PER_HOOD_DEGREE] ? line.slope() : 0;
@@ -280,26 +293,25 @@ public class Calibrator {
         boolean[] counts = LandingFit.all(n), good = counts.clone();
         LandingFit.Solution best = weigh(solve(free, counts), free, counts);
         for (int left = n; left > n - mostBadShots() && left - numbers >= 4; left--) {
-            double[] pull = this.fit.pull(best, free, counts);
-            int worst = -1;
-            double worstShare = 0;
+            double[] pull = this.fit.pull(best, free, counts), expected = expectedSpreads(best.shooter());
+            int worst = -1, freedom = left - numbers - 1;
+            double furthest = 0;
             for (int i = 0; i < n; i++) {
                 if (!counts[i]) continue;
-                // The part of the sum that goes away without this shot
-                double share = this.fit.worth(i) * square(Double.isNaN(best.off()[i]) ? LandingFit.UNEXPLAINED : best.off()[i]) / Math.max(0.05, 1 - pull[i]);
-                if (share > worstShare) {
-                    worstShare = share;
+                // Without the part that it pulled the shooter towards itself
+                double off = meters(best, i) / Math.sqrt(Math.max(0.05, 1 - pull[i]));
+                double others = Math.max(0, best.sum() - this.fit.worth(i) * square(off)) / freedom;
+                // A few shots can agree by luck, so they don't count as more exact than the shooter is expected to be
+                double deviations = off / Math.max(expected[i], Math.sqrt(others / this.fit.worth(i)));
+                if (deviations > furthest) {
+                    furthest = deviations;
                     worst = i;
                 }
             }
             if (worst < 0) break;
-            int freedom = left - numbers - 1;
-            double off = Math.sqrt(worstShare / Math.max(1e-12, (best.sum() - worstShare) / freedom));
-            if (best.sum() <= worstShare) off = Double.MAX_VALUE;
-            double meters = Double.isNaN(best.off()[worst]) ? Double.MAX_VALUE : Math.abs(best.off()[worst]);
-            boolean isBad = meters > NEVER_LEFT_OUT && (this.ownSpread[worst] > 0
-                    ? meters > ShooterErrors.OUTLIER * this.ownSpread[worst]
-                    : asNormal(off, freedom) > furthestOfGood(left));
+            boolean isBad = meters(best, worst) > NEVER_LEFT_OUT && (this.ownSpread[worst] > 0
+                    ? meters(best, worst) > ShooterErrors.OUTLIER * this.ownSpread[worst]
+                    : asNormal(furthest, freedom) > furthestOfGood(left));
             counts[worst] = false;
             if (isBad) good = counts.clone();
             best = weigh(this.fit.solve(best.shooter(), free, counts), free, counts);
@@ -344,7 +356,8 @@ public class Calibrator {
     /**
      * Some shots land further from where they should than others: steep ones, and ones while driving, as the driving speed
      * is hard to measure and the ball flies with it for a second or more. This makes them worth less by as much as they
-     * scatter more. Shots that were fired many times show that themselves, the others by how far off they are.
+     * scatter more. Shots that were fired many times show that themselves, the others by how far off they are. (Weighing
+     * each by how far the expected errors move it was tried too: no better.)
      */
     private LandingFit.Solution weigh(LandingFit.Solution best, boolean[] free, boolean[] counts) {
         int n = this.shots.size();
@@ -365,14 +378,18 @@ public class Calibrator {
             }
             boolean changed = false;
             for (int i = 0; i < n; i++) {
-                double worth = variance[i] > 0 && least < Double.MAX_VALUE ? Math.max(LEAST_WORTH, least / variance[i]) : 1;
+                double worth = variance[i] > 0 && least < Double.MAX_VALUE ? Math.min(1, Math.max(LEAST_WORTH, least / variance[i])) : 1;
                 changed |= Math.abs(worth / this.fit.worth(i) - 1) > 0.05;
-                this.fit.setWorth(i, Math.min(1, worth));
+                this.fit.setWorth(i, worth);
             }
             if (!changed) break;
             best = this.fit.solve(best.shooter(), free, counts);
         }
         return best;
+    }
+
+    private double exitSpeed(CalibrationShot shot, double[] shooter) {
+        return (shooter[EFFICIENCY] + shooter[PER_HOOD_DEGREE] * (shot.hood() - this.hoodRef)) * shot.wheelSpeed() + shooter[EXTRA_SPEED];
     }
 
     /** How far apart the shots with the same setting as each one landed (m), or 0 if there are too few to tell. */
@@ -388,6 +405,27 @@ public class Calibrator {
 
     private boolean isDriving(int shot) {
         return Math.abs(this.shots.get(shot).radialVelocity()) > SAME_DRIVING;
+    }
+
+    private static double meters(LandingFit.Solution solution, int shot) {
+        double off = solution.off()[shot];
+        return Double.isNaN(off) ? LandingFit.UNEXPLAINED : Math.abs(off);
+    }
+
+    /** How far the expected pitch and speed error move the landing of each shot (m), with what reading it off adds. */
+    private double[] expectedSpreads(double[] shooter) {
+        PhysicalValues flight = flight(shooter[DRAG], shooter[LIFT]);
+        double[] spreads = new double[this.shots.size()];
+        for (int i = 0; i < spreads.length; i++) {
+            CalibrationShot shot = this.shots.get(i);
+            double pitch = this.mechanism.pitch(shot.hood()) + shooter[HOOD_OFFSET], speed = exitSpeed(shot, shooter), h = 0.02;
+            double byPitch = (landing(shot, pitch + h, speed, flight) - landing(shot, pitch - h, speed, flight)) / (2 * h) * this.projectile.angleError;
+            double bySpeed = (landing(shot, pitch, speed + h, flight) - landing(shot, pitch, speed - h, flight)) / (2 * h)
+                    * this.projectile.velocityError * speed / PhysicalValues.ERROR_SPEED;
+            double squares = square(byPitch) + square(bySpeed);
+            spreads[i] = Math.sqrt(square(USUAL_READING_ERROR) + (Double.isFinite(squares) ? squares : square(USUAL_MISS)));
+        }
+        return spreads;
     }
 
     private int mostBadShots() {
@@ -427,25 +465,49 @@ public class Calibrator {
     public record ShotResult(double pitch, Double exitSpeed, Double eta, Double predictedMiss, Double residual, boolean leftOut) {
     }
 
-    public record SpeedCheck(boolean enoughData, boolean significant, Double effectPercent, Double scatterPercent, String message) {
-    }
-
     /**
      * {@code shape}: the shape fitted. Its lift values are the spin (rps per m/s) for a BALL, else a lift coefficient.
      * {@code hoodOffset}: how many degrees steeper the ball leaves than {@code mechanism}, the hood-to-pitch line that
-     * was asked for, says. The efficiency was fitted with both; they only make sense together.
+     * was asked for, says.
+     * {@code extraSpeed}: the ball leaves at {@code eta(hood) * wheel + extraSpeed}. When it is not 0, the ratio of exit
+     * and wheel speed changes with wheel speed.
+     * The efficiency was fitted with all of these; they only make sense together.
      */
-    public record CalibrationResult(Determination drag, Determination lift, Determination hoodOffset, String shape, Mechanism mechanism, EtaLine eta, double minHood, double maxHood,
-                                    double etaAtMinHood, double etaAtMaxHood, double rms, int explainedShots,
-                                    List<ShotResult> shots, SpeedCheck speedCheck, ShooterErrors errors) {
+    public record CalibrationResult(Determination drag, Determination lift, Determination hoodOffset, Determination extraSpeed,
+                                    String shape, Mechanism mechanism, EtaLine eta, double minHood, double maxHood, double minWheel, double maxWheel,
+                                    double rms, int explainedShots, List<ShotResult> shots, ShooterErrors errors) {
     }
 
     /**
-     * @param fitHood  also find the angle the ball really leaves at, if some shots were measured at another height
-     * @param leaveOut leave out shots that land far from where all the others say
+     * @param fitHood       also find the angle the ball really leaves at, if some shots were measured at another height
+     * @param fitWheelSpeed also find how the efficiency changes with wheel speed, if the shots can tell
+     * @param leaveOut      leave out shots that land far from where all the others say
      */
-    public CalibrationResult calibrate(boolean fitDrag, boolean fitLift, boolean fitHood, boolean leaveOut) {
-        boolean[] asked = asked(fitDrag, fitLift, fitHood && isMeasuredAtTwoHeights());
+    public CalibrationResult calibrate(boolean fitDrag, boolean fitLift, boolean fitHood, boolean fitWheelSpeed, boolean leaveOut) {
+        boolean isAtTwoHeights = isMeasuredAtTwoHeights();
+        boolean[] asked = asked(fitDrag, fitLift, fitHood && isAtTwoHeights);
+        Found found = find(asked, leaveOut);
+        if (fitWheelSpeed) {
+            boolean[] withSpeed = asked.clone();
+            withSpeed[EXTRA_SPEED] = true;
+            Found other = find(withSpeed, leaveOut);
+            double extra = other.best().shooter()[EXTRA_SPEED];
+            double error = this.fit.uncertainty(other.best(), other.free(), other.counts())[EXTRA_SPEED]
+                    * Math.sqrt(variance(other.best(), other.free(), other.counts()));
+            int freedom = LandingFit.count(other.counts()) - LandingFit.count(other.free());
+            boolean canTell = freedom >= ENOUGH_FREEDOM && error > 0;
+            boolean isKnown = canTell && isAtTwoHeights && (error < LOOSE_EXTRA_SPEED || Math.abs(extra) > CLEARLY_THERE * error);
+            if (isKnown) found = other;
+            found.known()[EXTRA_SPEED] = canTell
+                    ? new Determination(isKnown ? extra : 0, !isKnown ? Status.UNDETERMINED : error < TIGHT_EXTRA_SPEED ? Status.FITTED : Status.LOOSE,
+                            extra - 2 * error, extra + 2 * error)
+                    : new Determination(0, Status.UNDETERMINED, null, null);
+        }
+        if (fitHood && !isAtTwoHeights) found.known()[HOOD_OFFSET] = new Determination(0, Status.UNDETERMINED, null, null);
+        return result(found);
+    }
+
+    private Found find(boolean[] asked, boolean leaveOut) {
         boolean[] counts = leaveOut ? goodShots(asked) : LandingFit.all(this.shots.size());
         Found found = find(asked, counts);
         if (leaveOut) {
@@ -453,13 +515,12 @@ public class Calibrator {
             boolean[] good = goodShots(found.free());
             if (!Arrays.equals(good, counts)) found = find(asked, good);
         }
-        if (fitHood && !asked[HOOD_OFFSET]) found.known()[HOOD_OFFSET] = new Determination(0, Status.UNDETERMINED, null, null);
-        return result(found);
+        return found;
     }
 
     private boolean[] asked(boolean fitDrag, boolean fitLift, boolean fitHood) {
         double spread = Math.sqrt(this.shots.stream().mapToDouble(shot -> square(shot.hood() - this.hoodRef)).average().orElse(0));
-        return new boolean[]{true, spread >= MIN_HOOD_SPREAD, fitDrag, fitLift, fitHood};
+        return new boolean[]{true, spread >= MIN_HOOD_SPREAD, fitDrag, fitLift, fitHood, false};
     }
 
     /** At one height, a ball that leaves at another angle looks just like one with another speed. */
@@ -475,17 +536,21 @@ public class Calibrator {
 
     /** Fits every number that these shots can tell. One they can't is held at its current value and the rest fitted again. */
     private Found find(boolean[] asked, boolean[] counts) {
-        double[] current = {0, 0, this.projectile.dragCoeff, currentLift(), 0};
+        double[] current = {0, 0, this.projectile.dragCoeff, currentLift(), 0, 0};
         double[] tight = {0, 0, TIGHT_DRAG, TIGHT_LIFT_COEFF / coeffPerLift(), TIGHT_HOOD_OFFSET};
         double[] loose = {0, 0, LOOSE_DRAG, LOOSE_LIFT_COEFF / coeffPerLift(), LOOSE_HOOD_OFFSET};
         Determination[] known = new Determination[LandingFit.COUNT];
-        for (int p = DRAG; p <= HOOD_OFFSET; p++) known[p] = new Determination(current[p], Status.KEPT, null, null);
+        for (int p = DRAG; p <= EXTRA_SPEED; p++) known[p] = new Determination(current[p], Status.KEPT, null, null);
 
         boolean[] free = asked.clone();
         while (true) {
             LandingFit.Solution best = weigh(solve(free, counts), free, counts);
             if (free[HOOD_OFFSET]) {
                 this.fit.expect(HOOD_OFFSET, 0, USUAL_HOOD_OFFSET, variance(best, free, counts));
+                best = this.fit.solve(best.shooter(), free, counts);
+            }
+            if (free[EXTRA_SPEED]) {
+                this.fit.expect(EXTRA_SPEED, 0, USUAL_EXTRA_SPEED, variance(best, free, counts));
                 best = this.fit.solve(best.shooter(), free, counts);
             }
             int vaguest = -1;
@@ -530,6 +595,7 @@ public class Calibrator {
     private CalibrationResult result(Found found) {
         Fit fit = fitOf(found);
         double minHood = Double.POSITIVE_INFINITY, maxHood = Double.NEGATIVE_INFINITY;
+        double minWheel = Double.POSITIVE_INFINITY, maxWheel = Double.NEGATIVE_INFINITY;
         List<ShotResult> shotResults = new ArrayList<>();
         int explained = 0;
         double sumSq = 0;
@@ -539,6 +605,8 @@ public class Calibrator {
             if (fit.counts()[i]) {
                 minHood = Math.min(minHood, shot.hood());
                 maxHood = Math.max(maxHood, shot.hood());
+                minWheel = Math.min(minWheel, shot.wheelSpeed());
+                maxWheel = Math.max(maxWheel, shot.wheelSpeed());
                 if (residual != null) {
                     explained++;
                     sumSq += residual * residual;
@@ -550,9 +618,9 @@ public class Calibrator {
         // No shot could be explained at all (explainedShots is then 0): report a zero line.
         EtaLine line = explained > 0 ? fit.line() : new EtaLine(0, 0, 0);
         Determination[] known = found.known();
-        return new CalibrationResult(known[DRAG], known[LIFT], known[HOOD_OFFSET], this.shape.name(), this.mechanism, line, minHood, maxHood,
-                line.at(minHood), line.at(maxHood),
-                explained == 0 ? 0 : Math.sqrt(sumSq / explained), explained, shotResults, speedCheck(fit), ShooterErrors.of(sameSettings(fit)));
+        return new CalibrationResult(known[DRAG], known[LIFT], known[HOOD_OFFSET], known[EXTRA_SPEED], this.shape.name(), this.mechanism, line,
+                minHood, maxHood, minWheel, maxWheel, explained == 0 ? 0 : Math.sqrt(sumSq / explained), explained, shotResults,
+                ShooterErrors.of(sameSettings(fit)));
     }
 
     private Fit fitOf(Found found) {
@@ -634,86 +702,8 @@ public class Calibrator {
         return ShooterErrors.group(flown, perDegree, perSpeed * exitSpeed / PhysicalValues.ERROR_SPEED);
     }
 
-    /**
-     * Does eta depend on wheel speed as well as hood angle? Only the part of the speed spread that the hood angle does
-     * not already explain can show it, so both are regressed out first.
-     */
-    private SpeedCheck speedCheck(Fit fit) {
-        List<double[]> points = new ArrayList<>(); // hood, wheel, eta residual
-        for (int i = 0; i < this.shots.size(); i++) {
-            if (Double.isNaN(fit.etas()[i]) || !fit.counts()[i]) continue;
-            CalibrationShot shot = this.shots.get(i);
-            points.add(new double[]{shot.hood(), shot.wheelSpeed(), fit.etas()[i] - fit.line().at(shot.hood())});
-        }
-        int n = points.size();
-        String needMore = "Needs 4 or more shots where the wheel speed differs by at least 1 m/s at the same hood angle "
-                + "(for example the same hood from two distances, or while driving).";
-        if (n < 4) return new SpeedCheck(false, false, null, null, needMore);
-
-        // Wheel speed left over after what hood angle predicts.
-        double[] hoods = points.stream().mapToDouble(p -> p[0]).toArray();
-        double[] wheels = points.stream().mapToDouble(p -> p[1]).toArray();
-        double[] leftover = residualAgainst(hoods, wheels);
-        double spread = max(leftover) - min(leftover);
-        if (spread < 1.0) return new SpeedCheck(false, false, null, null, needMore);
-
-        double suu = 0, sur = 0, etaMean = 0;
-        for (int i = 0; i < n; i++) {
-            suu += leftover[i] * leftover[i];
-            sur += leftover[i] * points.get(i)[2];
-            etaMean += fit.line().at(points.get(i)[0]) / n;
-        }
-        double slope = sur / suu;
-        double scatter = 0;
-        for (int i = 0; i < n; i++) {
-            double e = points.get(i)[2] - slope * leftover[i];
-            scatter += e * e;
-        }
-        scatter = Math.sqrt(scatter / Math.max(1, n - 2));
-
-        double effectPercent = 100 * slope * spread / etaMean;
-        double scatterPercent = 100 * scatter / etaMean;
-        boolean significant = Math.abs(effectPercent) > 1.5 && Math.abs(effectPercent) > 2 * scatterPercent;
-        String message = significant
-                ? String.format("Eta changes %+.1f%% across a %.1f m/s wheel-speed spread at the same hood angle "
-                        + "(scatter %.1f%%). It depends on wheel speed, not only on hood angle.", effectPercent, spread, scatterPercent)
-                : String.format("No clear dependence on wheel speed: %+.1f%% across a %.1f m/s spread, within the "
-                        + "%.1f%% scatter. Eta by hood angle alone is enough.", effectPercent, spread, scatterPercent);
-        return new SpeedCheck(true, significant, round(effectPercent), round(scatterPercent), message);
-    }
-
     // ---------------------------------------------------------------------------------------------------------------
     // Helpers
-
-    private static double[] residualAgainst(double[] x, double[] y) {
-        int n = x.length;
-        double mx = 0, my = 0;
-        for (int i = 0; i < n; i++) {
-            mx += x[i] / n;
-            my += y[i] / n;
-        }
-        double sxx = 0, sxy = 0;
-        for (int i = 0; i < n; i++) {
-            sxx += (x[i] - mx) * (x[i] - mx);
-            sxy += (x[i] - mx) * (y[i] - my);
-        }
-        double slope = sxx / n < MIN_HOOD_SPREAD * MIN_HOOD_SPREAD ? 0 : sxy / sxx;
-        double[] out = new double[n];
-        for (int i = 0; i < n; i++) out[i] = y[i] - my - slope * (x[i] - mx);
-        return out;
-    }
-
-    private static double max(double[] v) {
-        double m = Double.NEGATIVE_INFINITY;
-        for (double x : v) m = Math.max(m, x);
-        return m;
-    }
-
-    private static double min(double[] v) {
-        double m = Double.POSITIVE_INFINITY;
-        for (double x : v) m = Math.min(m, x);
-        return m;
-    }
 
     private static Double orNull(double value) {
         return Double.isNaN(value) ? null : value;
@@ -721,9 +711,5 @@ public class Calibrator {
 
     private static double square(double value) {
         return value * value;
-    }
-
-    private static double round(double value) {
-        return Math.round(value * 100) / 100.0;
     }
 }

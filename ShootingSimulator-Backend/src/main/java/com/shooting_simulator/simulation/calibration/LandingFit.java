@@ -5,7 +5,7 @@ import java.util.Arrays;
 /**
  * Finds the shooter whose shots land closest to where the real ones did (least squares, Levenberg-Marquardt).
  * <p>
- * A shooter is five numbers, see the constants. Any of them can be held and any shot can be left out, so asking "what
+ * A shooter is six numbers, see the constants. Any of them can be held and any shot can be left out, so asking "what
  * if" is one more {@link #solve}, which costs a few dozen simulated landings per shot.
  */
 final class LandingFit {
@@ -13,8 +13,10 @@ final class LandingFit {
     /** Where the numbers of a shooter are. Efficiency at the middle hood angle, and how much it changes per degree. */
     static final int EFFICIENCY = 0, PER_HOOD_DEGREE = 1, DRAG = 2, LIFT = 3,
     /** How many degrees steeper the ball leaves than the hood says. */
-    HOOD_OFFSET = 4;
-    static final int COUNT = 5;
+    HOOD_OFFSET = 4,
+    /** How much faster the ball leaves than efficiency * wheel, at any wheel speed (m/s): then the ratio of the two changes with wheel speed. */
+    EXTRA_SPEED = 5;
+    static final int COUNT = 6;
 
     /** Where a shot of this shooter lands, relative to the mark (m), or NaN if it never gets there. */
     interface Landing {

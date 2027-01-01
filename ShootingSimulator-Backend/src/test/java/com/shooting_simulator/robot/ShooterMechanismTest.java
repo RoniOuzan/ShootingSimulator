@@ -9,7 +9,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * The exported ShooterMechanism (the backend copy is generated from the export template by
  * {@code npm run generate:mechanism}, with the Calibration tab's example shooter: hood measured from vertical,
- * efficiency 0.62 + 0.003 per degree from 25°, calibrated over hood 17° to 36°). It must agree exactly with the
+ * efficiency 0.62 + 0.003 per degree from 25°, calibrated over hood 17° to 36°, and 0.8 m/s on top of it, so that the
+ * ratio of exit and wheel speed changes with wheel speed). It must agree exactly with the
  * physical ShootingModel it sits on: same shot, same feedforward, same hit decision.
  */
 class ShooterMechanismTest {
@@ -32,8 +33,10 @@ class ShooterMechanismTest {
         for (double hood = 10; hood <= 40; hood += 2.5) {
             double wheel = ShooterMechanism.wheelSurfaceSpeed(8, hood);
             assertEquals(8, ShooterMechanism.exitSpeed(wheel, hood), 1e-12);
-            assertEquals(8 / ShooterMechanism.efficiency(hood), wheel, 1e-12);
+            assertEquals((8 - 0.8) / ShooterMechanism.efficiency(hood), wheel, 1e-12);
         }
+        assertTrue(ShooterMechanism.exitSpeed(10, 25) / 10 > ShooterMechanism.exitSpeed(16, 25) / 16 + 0.02, "a faster wheel gives a smaller share");
+        assertEquals(0, ShooterMechanism.wheelSurfaceSpeed(0.5, 25), "never backwards");
     }
 
     @Test

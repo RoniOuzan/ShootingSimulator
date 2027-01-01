@@ -137,6 +137,7 @@ function checkMechanism(sent: Unchecked): ExportMechanism | null {
     hoodRef: number(sent.hoodRef),
     efficiencyAtRef: number(sent.efficiencyAtRef),
     efficiencyPerHoodDegree: number(sent.efficiencyPerHoodDegree),
+    extraSpeed: number(sent.extraSpeed ?? 0), // older calibrations don't have it
     minHood: number(sent.minHood),
     maxHood: number(sent.maxHood),
     source: sent.source && { date, shots: number(sent.source.shots), typicalMissCm: number(sent.source.typicalMissCm) },

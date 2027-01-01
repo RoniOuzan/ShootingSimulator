@@ -4,7 +4,7 @@ import { CHART, axisProps, legendStyle } from "../components/chartTheme";
 import { ChartTooltip } from "../components/ChartParts";
 import { liftFromSpin, liftValueOf, type AerodynamicParams, type HardwareLimits } from "../types";
 import type { ExportMechanism } from "../surface/mechanismExport";
-import { ENOUGH_AT_EACH_HEIGHT, STATUS_LABEL, STATUS_TONE, isStanding, realMechanism, type CalibrationResult, type Determination, type Mechanism, type ParsedShot } from "./calibration";
+import { ENOUGH_AT_EACH_HEIGHT, STATUS_LABEL, STATUS_TONE, efficiencyAt, isStanding, realMechanism, type CalibrationResult, type Determination, type Mechanism, type ParsedShot } from "./calibration";
 
 interface Props {
   result: CalibrationResult;
@@ -30,6 +30,7 @@ function toExportMechanism(result: CalibrationResult): ExportMechanism {
     hoodRef: round(result.eta.hoodRef, 2),
     efficiencyAtRef: round(result.eta.atRef, 5),
     efficiencyPerHoodDegree: round(result.eta.slope, 6),
+    extraSpeed: round(result.extraSpeed.value, 3),
     minHood: round(result.minHood, 2),
     maxHood: round(result.maxHood, 2),
     source: {
@@ -44,6 +45,7 @@ function toExportMechanism(result: CalibrationResult): ExportMechanism {
 const sameConversion = (a: ExportMechanism, b: ExportMechanism) =>
   a.pitchAtZero === b.pitchAtZero && a.pitchPerHoodDegree === b.pitchPerHoodDegree && a.hoodRef === b.hoodRef
   && a.efficiencyAtRef === b.efficiencyAtRef && a.efficiencyPerHoodDegree === b.efficiencyPerHoodDegree
+  && (a.extraSpeed ?? 0) === (b.extraSpeed ?? 0)
   && a.minHood === b.minHood && a.maxHood === b.maxHood;
 
 const usable = (d: Determination) => d.status === "FITTED" || d.status === "LOOSE";
@@ -96,15 +98,43 @@ function HoodStat({ d }: { d: Determination }) {
   );
 }
 
+/** How the efficiency changes with wheel speed, or how to find out. */
+function WheelSpeedNote({ result }: { result: CalibrationResult }) {
+  const { extraSpeed, minWheel, maxWheel } = result;
+  const isKnown = usable(extraSpeed);
+  const hood = (result.minHood + result.maxHood) / 2;
+  const [slow, fast] = [efficiencyAt(result, hood, minWheel), efficiencyAt(result, hood, maxWheel)];
+  const isSame = Math.abs(slow - fast) < 0.01 * slow;
+  const tone = isKnown ? "var(--status-good)" : extraSpeed.status === "KEPT" ? "var(--text-tertiary)" : "var(--status-warn)";
+  const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
+  return (
+    <p className="calib-speed" style={{ borderColor: tone }}>
+      <b style={{ color: tone }}>Slow and fast wheel.</b>{" "}
+      {!isKnown
+        ? extraSpeed.status === "KEPT"
+          ? "Not checked: tick it under “Also fit”."
+          : `Your shots can't tell whether the ball gets another share of the wheel's speed when the wheel is faster. If it does, far shots miss. Fire one slow and one fast shot at every hood angle, 4 m/s or more apart${result.hoodOffset.low == null ? ", and measure some at both heights" : ""}.`
+        : isSame
+          ? `The ball gets the same share of the wheel's speed from ${minWheel.toFixed(1)} to ${maxWheel.toFixed(1)} m/s.`
+          : `The ball gets ${percent(slow)} of the wheel's speed at ${minWheel.toFixed(1)} m/s and ${percent(fast)} at ${maxWheel.toFixed(1)} m/s. The robot export counts on it.`}
+    </p>
+  );
+}
+
 export default function CalibrationResults({
   result, shots, aerodynamics, hardware, onApply, currentMechanism, exportMechanism, onUseInExport, children,
 }: Props) {
-  const standing = result.shots.flatMap((s, i) => (s.eta != null && !s.leftOut && shots[i] && isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
-  const driving = result.shots.flatMap((s, i) => (s.eta != null && !s.leftOut && shots[i] && !isStanding(shots[i]) ? [{ hood: shots[i].hood, eta: s.eta }] : []));
-  const line = [
-    { hood: result.minHood, fit: result.etaAtMinHood },
-    { hood: result.maxHood, fit: result.etaAtMaxHood },
-  ];
+  // Everything for one wheel speed, or shots with a slow and a fast wheel would not be on one line
+  const wheel = (result.minWheel + result.maxWheel) / 2;
+  const dots = (kind: (shot: ParsedShot) => boolean) => result.shots.flatMap((s, i) => {
+    const shot = shots[i];
+    if (s.eta == null || s.leftOut || !shot || !kind(shot)) return [];
+    return [{ hood: shot.hood, eta: s.eta + result.extraSpeed.value * (1 / wheel - 1 / shot.wheelSpeed) }];
+  });
+  const standing = dots(isStanding);
+  const driving = dots((shot) => !isStanding(shot));
+  const line = [result.minHood, result.maxHood].map((hood) => ({ hood, fit: efficiencyAt(result, hood, wheel) }));
+  const changesWithWheel = result.extraSpeed.value !== 0;
 
   // The fit belongs to the shape it was run for; after a shape change its values would land in the wrong place.
   const sameShape = result.shape === aerodynamics.shape;
@@ -143,13 +173,10 @@ export default function CalibrationResults({
   const sign = (v: number) => (v < 0 ? "−" : "+");
   const conversion = [
     `pitch      = ${forExport.pitchAtZero} ${sign(forExport.pitchPerHoodDegree)} ${Math.abs(forExport.pitchPerHoodDegree)} × hood`,
+    ...(forExport.extraSpeed ? [`exit speed = efficiency × wheel surface speed ${sign(forExport.extraSpeed)} ${Math.abs(forExport.extraSpeed)}`] : ["exit speed = efficiency × wheel surface speed"]),
     `efficiency = ${forExport.efficiencyAtRef} ${sign(forExport.efficiencyPerHoodDegree)} ${Math.abs(forExport.efficiencyPerHoodDegree)} × (hood − ${forExport.hoodRef})`
       + `   (held outside hood ${forExport.minHood}° to ${forExport.maxHood}°)`,
-    "wheel surface speed = exit speed / efficiency",
   ].join("\n");
-
-  const speed = result.speedCheck;
-  const speedTone = !speed.enoughData ? "var(--text-tertiary)" : speed.significant ? "var(--status-warn)" : "var(--status-good)";
 
   return (
     <>
@@ -165,13 +192,14 @@ export default function CalibrationResults({
           <div className="stat">
             <span className="stat-label">Wheel efficiency</span>
             <span className="stat-value">
-              {result.etaAtMinHood.toFixed(3)}
-              {Math.abs(slope) > 0 && <> → {result.etaAtMaxHood.toFixed(3)}</>}
+              {line[0].fit.toFixed(3)}
+              {Math.abs(slope) > 0 && <> → {line[1].fit.toFixed(3)}</>}
             </span>
             <span className="hint">
               {Math.abs(slope) > 0
                 ? `hood ${result.minHood.toFixed(1)}° to ${result.maxHood.toFixed(1)}°`
                 : "one value: all shots used about the same hood angle"}
+              {changesWithWheel && `, wheel at ${wheel.toFixed(1)} m/s`}
             </span>
           </div>
           <FlightStat label="Drag coefficient" d={result.drag} current={sameShape ? aerodynamics.dragCoeff : null} digits={2} />
@@ -212,9 +240,7 @@ export default function CalibrationResults({
           </span>
         </div>
 
-        <p className="calib-speed" style={{ borderColor: speedTone }}>
-          <b style={{ color: speedTone }}>Wheel speed check.</b> {speed.message}
-        </p>
+        <WheelSpeedNote result={result} />
       </section>
 
       {children}
@@ -222,7 +248,7 @@ export default function CalibrationResults({
       <section className="view-panel calib-chart">
         <header className="panel-header">
           <h3 className="panel-title">Wheel efficiency by hood angle</h3>
-          <span className="panel-sub">each dot is one shot; the line is what the robot should use</span>
+          <span className="panel-sub">each dot is one shot; the line is what the robot should use{changesWithWheel && `, at ${wheel.toFixed(1)} m/s`}</span>
         </header>
         <div style={{ flexGrow: 1, minHeight: 0 }}>
           <ResponsiveContainer width="100%" height="100%">

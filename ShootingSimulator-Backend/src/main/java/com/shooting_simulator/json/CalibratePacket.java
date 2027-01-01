@@ -23,6 +23,8 @@ public class CalibratePacket implements DataPacket {
     public boolean fitDrag, fitLift;
     /** Also find the angle the ball really leaves at. */
     public boolean fitHood;
+    /** Also find how the efficiency changes with wheel speed. */
+    public boolean fitWheelSpeed;
     /** Leave out shots that land far from where all the others say. */
     public boolean leaveOut;
 
@@ -31,7 +33,7 @@ public class CalibratePacket implements DataPacket {
         try {
             double shooterHeight = this.origin.initialY();
             Calibrator.CalibrationResult result = new Calibrator(shooterHeight, this.physicalValues, this.mechanism, this.shots)
-                    .calibrate(this.fitDrag, this.fitLift, this.fitHood, this.leaveOut);
+                    .calibrate(this.fitDrag, this.fitLift, this.fitHood, this.fitWheelSpeed, this.leaveOut);
             Mistake.Suspicion suspicion = Mistake.find(shooterHeight, this.floorHeight, this.targetHeight, this.physicalValues,
                     this.mechanism, this.shots, this.fitDrag, this.fitLift);
             replies.send("calibrationResults", new Reply(result, suspicion, null));
