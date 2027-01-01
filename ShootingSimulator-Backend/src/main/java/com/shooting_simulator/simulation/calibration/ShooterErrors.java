@@ -45,21 +45,30 @@ public record ShooterErrors(Estimate pitch, Estimate speed, int shots) {
     private static final double WIDEST_KNOWN = 1.3;
 
     /** With fewer shots than this, one that is far off can't be told from ones that spread a lot. */
-    private static final int ENOUGH_FOR_OUTLIERS = 8;
-    private static final double OUTLIER = 6; // standard deviations, as those of 20 shots are uncertain themselves
+    static final int ENOUGH_FOR_OUTLIERS = 8;
+    static final double OUTLIER = 6; // standard deviations, as those of 20 shots are uncertain themselves
 
     /** Shots with the same setting, by how far each ball flew. One far from all the others, a jam or a typo, is left out. */
     static Group group(double[] flown, double perDegree, double perSpeed) {
         double[] kept = flown;
         if (flown.length >= ENOUGH_FOR_OUTLIERS) {
             double middle = median(flown);
-            double spread = 1.4826 * median(Arrays.stream(flown).map(each -> Math.abs(each - middle)).toArray());
-            double most = OUTLIER * Math.max(spread, READING_ERROR);
+            double most = OUTLIER * spread(flown);
             kept = Arrays.stream(flown).filter(each -> Math.abs(each - middle) <= most).toArray();
         }
         double mean = Arrays.stream(kept).average().orElse(0);
         double squares = Arrays.stream(kept).map(each -> (each - mean) * (each - mean)).sum();
         return new Group(kept.length, squares / (kept.length - 1), perDegree, perSpeed);
+    }
+
+    /** The standard deviation, which a few that are far off hardly change. */
+    static double spread(double[] values) {
+        double middle = median(values);
+        return spreadAroundZero(Arrays.stream(values).mapToObj(each -> each - middle).toList());
+    }
+
+    static double spreadAroundZero(List<Double> values) {
+        return Math.max(READING_ERROR, 1.4826 * median(values.stream().mapToDouble(Math::abs).toArray()));
     }
 
     private static double median(double[] values) {

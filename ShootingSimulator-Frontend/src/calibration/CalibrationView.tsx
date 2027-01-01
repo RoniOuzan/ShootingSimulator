@@ -9,15 +9,21 @@ import RecoveryCard from "./RecoveryCard";
 import ShotTable from "./ShotTable";
 import CalibrationResults from "./CalibrationResults";
 import ErrorsCard from "./ErrorsCard";
+import { MistakeCard, ShotNotes } from "./Findings";
 import {
+  ENOUGH_AT_EACH_HEIGHT,
   EXAMPLE_MECHANISM,
   MECHANISM_PRESETS,
   exampleRows,
+  hasLanding,
   isStanding,
   parseShots,
+  undo,
   type CalibrationReply,
+  type Entered,
   type MeasuredAt,
   type Mechanism,
+  type ParsedShot,
   type ShotRow,
 } from "./calibration";
 import "./Calibration.css";
@@ -42,17 +48,26 @@ export default function CalibrationView({
 }: Props) {
   const [rows, setRows] = usePersistedState<ShotRow[]>("calibration_shots", []);
   const [mechanism, setMechanism] = usePersistedState<Mechanism>("calibration_mechanism", { pitchAtZero: 0, pitchPerHoodDegree: 1 });
-  const [measuredAt, setMeasuredAt] = usePersistedState<MeasuredAt>("calibration_measuredAt", "TARGET");
+  // Nothing is chosen at first: with the wrong height the shots look fine and the robot misses all of them
+  const [measuredAt, setMeasuredAt] = usePersistedState<MeasuredAt | null>("calibration_landedAt", null);
   const [fitDrag, setFitDrag] = usePersistedState("calibration_fitDrag", true);
   const [fitLift, setFitLift] = usePersistedState("calibration_fitLift", true);
+  const [fitHood, setFitHood] = usePersistedState("calibration_fitHood", true);
+  const [leaveOut, setLeaveOut] = usePersistedState("calibration_leaveOut", true);
 
   // The shots the last reply was fitted to
   const [fittedShots, setFittedShots] = usePersistedState("calibration_fittedShots", "");
 
-  const { shots, rowIds, withoutLanding, problem } = useMemo(() => parseShots(rows), [rows]);
+  const targetHeight = sharedConfig.target.center.y;
+  const floorHeight = sharedConfig.aerodynamics.radius;
+  const { shots, rowIds, withoutLanding, problem } = useMemo(
+    () => parseShots(rows, measuredAt, { TARGET: targetHeight, FLOOR: floorHeight }),
+    [rows, measuredAt, targetHeight, floorHeight],
+  );
   // Shots for the wheel's recovery don't need a landing
-  const onlyTimed = rows.some((r) => r.recoveryMs != null) && rows.every((r) => r.missCm.trim() === "");
-  const landingHeight = measuredAt === "TARGET" ? sharedConfig.target.center.y : sharedConfig.aerodynamics.radius;
+  const onlyTimed = rows.some((r) => r.recoveryMs != null) && !rows.some(hasLanding);
+  const onFloor = shots.filter((s) => s.landingHeight === floorHeight).length;
+  const missingHeight = onFloor > shots.length / 2 ? "at the target's height" : "on the floor";
   const standingCount = shots.filter(isStanding).length;
   const drivingCount = shots.length - standingCount;
   const spinLift = liftFromSpin(sharedConfig.aerodynamics.shape);
@@ -63,8 +78,7 @@ export default function CalibrationView({
   const resultOfRow = new Map(resultMatches ? rowIds.map((id, i) => [id, result.shots[i]]) : []);
 
   const [resultRef, expectResult] = useScrollToResult(reply);
-  const run = () => {
-    if (!isConnected || isCalculating || problem) return;
+  const calibrate = (shots: ParsedShot[], mechanism: Mechanism) => {
     expectResult();
     setFittedShots(JSON.stringify(shots));
     sendMessage(
@@ -74,14 +88,31 @@ export default function CalibrationView({
           origin: sharedConfig.origin,
           physicalValues: physicalValuesOf(sharedConfig),
           mechanism,
-          landingHeight,
+          floorHeight,
+          targetHeight,
           shots,
           fitDrag,
           fitLift,
+          fitHood,
+          leaveOut,
         },
       },
       true,
     );
+  };
+  const run = () => {
+    if (isConnected && !isCalculating && !problem) calibrate(shots, mechanism);
+  };
+
+  const suspicion = resultMatches ? reply?.suspicion : null;
+  const undoMistake = () => {
+    if (!suspicion || !isConnected) return;
+    const fixed: Entered = undo(suspicion.mistake, { rows, mechanism, measuredAt });
+    setRows(fixed.rows);
+    setMechanism(fixed.mechanism);
+    setMeasuredAt(fixed.measuredAt);
+    const parsed = parseShots(fixed.rows, fixed.measuredAt, { TARGET: targetHeight, FLOOR: floorHeight });
+    if (!parsed.problem) calibrate(parsed.shots, fixed.mechanism);
   };
 
   const loadExample = () => {
@@ -132,8 +163,7 @@ export default function CalibrationView({
             </li>
             <li>
               <b>Put a mark on the floor</b> at a known distance from the shooter, under the target or on its own.
-              Film each shot from the side so you can see where it crossed the target's height, or measure where
-              it first touches the floor (then choose “Floor” as where you measured).
+              Measure where each ball first touches the floor, and choose “Floor” as where you measured.
             </li>
             <li>
               <b>Standing shots:</b> 2 shots at each of 3–4 hood angles, from different distances. They give the
@@ -142,6 +172,11 @@ export default function CalibrationView({
             <li>
               <b>Driving shots:</b> about 6 shots while driving toward and away from the mark at 1–2.5 m/s. Only these
               show the projectile's lift; standing shots cannot tell it apart from the wheel efficiency.
+            </li>
+            <li>
+              <b>The hood's real angle:</b> about 6 more standing shots at 3 hood angles, measured where the ball crosses
+              the target's height. Film them from the side. Most hoods shoot a few degrees off what they say, which the
+              floor alone can't show. Then switch these shots from “floor” to “target” in the table.
             </li>
             <li>
               <b>For each shot write down</b> its number from the Driver Station console, and how far past (+) or
@@ -157,7 +192,7 @@ export default function CalibrationView({
           </ol>
         </Section>
 
-        <ShotTable rows={rows} setRows={setRows} onLoadExample={loadExample} resultOfRow={resultOfRow} />
+        <ShotTable rows={rows} setRows={setRows} onLoadExample={loadExample} measuredAt={measuredAt} resultOfRow={resultOfRow} />
 
         <RecoveryCard rows={rows} rapidFire={sharedConfig.rapidFire} ballMass={sharedConfig.aerodynamics.mass} onUse={(rapidFire) => updateConfig("rapidFire", rapidFire)} />
 
@@ -172,11 +207,23 @@ export default function CalibrationView({
           )}
           {reply?.error && <p className="calib-problem">The solver could not calibrate: {reply.error}</p>}
 
+          {suspicion && <MistakeCard suspicion={suspicion} mechanism={mechanism} measuredAt={measuredAt} onUndo={undoMistake} />}
+          {result && resultMatches && (
+            <ShotNotes
+              result={result}
+              shots={shots}
+              numbers={rowIds.map((id) => rows.findIndex((r) => r.id === id) + 1)}
+              missingHeight={missingHeight}
+              hasSuspicion={suspicion != null}
+            />
+          )}
+
           {result && resultMatches ? (
             <CalibrationResults
               result={result}
               shots={shots}
               aerodynamics={sharedConfig.aerodynamics}
+              hardware={sharedConfig.hardware}
               onApply={(values) => updateConfig("aerodynamics", values)}
               currentMechanism={mechanism}
               exportMechanism={exportMechanism}
@@ -238,17 +285,18 @@ export default function CalibrationView({
         </div>
 
         <div className="tab-config-card">
-          <h3>Where you measured each landing</h3>
+          <h3>Where you measured the landings</h3>
           <div className="calib-choice" role="radiogroup" aria-label="Where the landing was measured">
             <label>
               <input type="radio" checked={measuredAt === "TARGET"} onChange={() => setMeasuredAt("TARGET")} />
-              Target height <span className="hint">{sharedConfig.target.center.y} m</span>
+              Target height <span className="hint">{targetHeight} m</span>
             </label>
             <label>
               <input type="radio" checked={measuredAt === "FLOOR"} onChange={() => setMeasuredAt("FLOOR")} />
-              Floor <span className="hint">ball centre {sharedConfig.aerodynamics.radius} m up</span>
+              Floor <span className="hint">ball centre {floorHeight} m up</span>
             </label>
           </div>
+          {measuredAt == null ? <p className="hint warn">Choose one.</p> : <p className="hint">Shots measured elsewhere: switch them in the table.</p>}
         </div>
 
         <div className="tab-config-card">
@@ -261,7 +309,20 @@ export default function CalibrationView({
             <input type="checkbox" checked={fitLift} onChange={(e) => setFitLift(e.target.checked)} />
             Lift <span className="hint">now {spinLift ? "spin" : "lift coeff."} {liftValueOf(sharedConfig.aerodynamics)}</span>
           </label>
-          <p className="hint">The wheel efficiency is always fitted. Unticked values stay as they are in Settings.</p>
+          <label className="calib-check">
+            <input type="checkbox" checked={fitHood} onChange={(e) => setFitHood(e.target.checked)} />
+            Hood's real angle <span className="hint">{onFloor} floor · {shots.length - onFloor} target</span>
+          </label>
+          <p className="hint">The wheel efficiency is always fitted. Unticked values stay as they are.</p>
+        </div>
+
+        <div className="tab-config-card">
+          <h3>Bad shots</h3>
+          <label className="calib-check">
+            <input type="checkbox" checked={leaveOut} onChange={(e) => setLeaveOut(e.target.checked)} />
+            Leave out shots that don't fit
+          </label>
+          <p className="hint">Such as a ball that jammed, or a typo.</p>
         </div>
 
         <div className="sweep-info">
@@ -273,6 +334,11 @@ export default function CalibrationView({
           )}
           {shots.length > 0 && new Set(shots.map((s) => Math.round(s.hood))).size < 3 && (
             <p className="hint warn">Use 3 or more hood angles to see how the efficiency changes.</p>
+          )}
+          {fitHood && shots.length > 0 && Math.min(onFloor, shots.length - onFloor) < ENOUGH_AT_EACH_HEIGHT && (
+            <p className="hint warn">
+              The hood's real angle isn't checked: measure about 6 shots {missingHeight} too.
+            </p>
           )}
           <p className="hint">Uses the shooter height, projectile and target from Settings.</p>
         </div>

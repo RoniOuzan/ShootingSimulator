@@ -118,10 +118,67 @@
   font-size: 0.82rem;
 }
 
+.shot-at {
+  min-width: 6.5ch;
+  height: 26px;
+  padding: 0 8px;
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.shot-at.differs {
+  background: var(--bg-raised);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.shot-table .left-out .shot-input,
+.shot-table .left-out .num {
+  color: var(--text-tertiary);
+}
+
+.view-panel.calib-finding {
+  border-color: var(--status-warn);
+}
+
+.calib-finding h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.calib-finding p {
+  margin: 6px 0 14px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.calib-note-box {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.calib-note-box b {
+  color: var(--status-warn);
+}
+
 .calib-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 16px;
+}
+
+.calib-limits {
+  margin: 16px 0 0;
 }
 
 .calib-status {
@@ -220,6 +277,10 @@
   margin: 8px 0 0;
 }
 
+.tab-config-card .hint.warn {
+  color: var(--status-warn);
+}
+
 .calib-choice .hint,
 .calib-check .hint {
   margin: 0 0 0 auto;
@@ -269,6 +330,22 @@
   .calib-select {
     height: 44px;
     border: none;
+  }
+
+  .shot-at {
+    height: 36px;
+    font-size: 0.85rem;
+  }
+
+  .calib-finding .calculate-btn {
+    width: 100%;
+  }
+
+  .calib-note-box {
+    padding: 14px;
+    background: var(--bg-input);
+    border: none;
+    font-size: 0.88rem;
   }
 
   .calib-line {

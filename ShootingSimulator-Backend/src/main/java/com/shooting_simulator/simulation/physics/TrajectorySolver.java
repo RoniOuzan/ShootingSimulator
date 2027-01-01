@@ -22,6 +22,8 @@ public class TrajectorySolver {
 
     /** Seconds between the samples of a trajectory. They are only for drawing it: the simulation has its own steps. */
     public static final double SAMPLE_PERIOD = 0.01;
+    /** Seconds. Without drag, a fast shot with a lot of lift can fly loops forever. */
+    private static final double LONGEST_FLIGHT = 30;
     private static final int OBSTACLE_CHECKS = 4; // straight lines a step is split into to check it for obstacles
 
     private final ShooterState state;
@@ -88,7 +90,7 @@ public class TrajectorySolver {
         checkObstacles &= !this.obstacles.isEmpty();
 
         Sample hit = null;
-        for (; flight.y >= 0; flight.advance()) {
+        for (; flight.y >= 0 && flight.time < LONGEST_FLIGHT; flight.advance()) {
             double passes = hit != null ? Double.NaN : this.target.axis() == TargetAxis.VERTICAL
                     ? flight.passesX(this.target.center().getX())
                     : flight.passesY(this.target.center().getY(), isFlat);
