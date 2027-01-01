@@ -56,6 +56,13 @@ function haveSameValues<T extends object>(defaults: T, a: T, b: T) {
   return (Object.keys(defaults) as (keyof T)[]).every((key) => a[key] === b[key]);
 }
 
+/** A shooter to add to the saved ones, with the first line that none of them has. */
+export function newShooter(saved: Shooter[], parts: ShooterParts, name: string): Shooter {
+  const line = LINES.findIndex((_, i) => i > 0 && !saved.some((shooter) => shooter.line === i));
+  const { releaseHeight, hardware, flywheel, mechanism } = parts;
+  return { releaseHeight, hardware, flywheel, mechanism, id: String(Date.now()), name, line };
+}
+
 /** Whether they shoot the same. The calibration does not matter for that. */
 export const isSameShooter = (a: ShooterParts, b: ShooterParts) =>
   a.releaseHeight === b.releaseHeight &&
@@ -73,8 +80,8 @@ export function summaryOf({ releaseHeight, hardware, flywheel }: ShooterParts) {
 
 // --- Changing the flywheel of a shooter that was never built ---
 
-/** Seconds until the middle of the push that a ball gets from the wheel. No motor makes that shorter. */
-const PUSHED = 0.01;
+/** Seconds of the recovery in which the ball is still on the wheel. No motor makes that shorter. */
+const PUSHED = 0.016;
 
 /** How hard the motors push the wheel for every bit of speed it is missing, with the same controller. */
 const push = ({ motor, motors, gearRatio, inertia }: Flywheel) =>
@@ -86,8 +93,14 @@ const push = ({ motor, motors, gearRatio, inertia }: Flywheel) =>
  */
 export function withRecovery(before: Flywheel, after: Flywheel): Flywheel {
   if (after.recovery !== before.recovery) return after;
-  return { ...after, recovery: PUSHED + (Math.max(0, before.recovery - PUSHED) * push(before)) / push(after) };
+  return quicker(after, push(after) / push(before));
 }
+
+/** The same wheel, pushed this many times as hard for the speed it is missing. */
+export const quicker = (wheel: Flywheel, times: number): Flywheel => ({
+  ...wheel,
+  recovery: PUSHED + Math.max(0, wheel.recovery - PUSHED) / times,
+});
 
 // --- The comparison ---
 
@@ -95,10 +108,14 @@ export function withRecovery(before: Flywheel, after: Flywheel): Flywheel {
 export interface ComparePoint {
   distance: number;
   hitChance?: number | null;
+  /** The same when the battery is weak: 9 V. */
+  weakChance?: number | null;
   pitch?: number | null;
   speed?: number | null;
   /** How high the ball flies, in meters. */
   highest?: number | null;
+  /** Seconds the wheel needs for it from standing still. */
+  spinUp?: number | null;
 }
 
 export interface CompareResults {
@@ -110,15 +127,33 @@ export interface CompareResults {
 
 /** From here a shot counts as a good one. */
 export const GOOD = 0.9;
+/** The solver also finds the best shot where the wheel is far too slow for it. */
+const LEAST = 0.01;
+
+/** Whether it scores from there at all. */
+export const reaches = ({ hitChance }: ComparePoint) => (hitChance ?? 0) >= LEAST;
 
 export interface Score {
   /** The share of balls that score, on average over all the distances. From where it can't reach, none do. */
   average: number;
+  /** The same when the battery is weak. */
+  weak: number;
   /** The longest stretch from which 9 of 10 balls score. */
   good: { from: number; to: number } | null;
-  /** The fastest and the highest shot, from anywhere it can shoot. */
+  /** The fastest and the highest shot, from anywhere it can shoot, and the longest the wheel spins up for one. */
   fastest: number | null;
   highest: number | null;
+  spinUp: number | null;
+  /** The hood angles it shoots at. */
+  pitch: { from: number; to: number } | null;
+}
+
+/** The share of balls that score, on average from the first distance to the last. */
+export function averageOf(points: ComparePoint[], key: "hitChance" | "weakChance" = "hitChance") {
+  if (points.length < 2) return points[0]?.[key] ?? 0;
+  // The first and the last stand for half as much of the way as the others
+  const sum = points.reduce((sum, p, i) => sum + (p[key] ?? 0) * (i === 0 || i === points.length - 1 ? 0.5 : 1), 0);
+  return sum / (points.length - 1);
 }
 
 export function scoreOf(points: ComparePoint[]): Score {
@@ -142,14 +177,15 @@ export function scoreOf(points: ComparePoint[]): Score {
     if (!good || to - from > good.to - good.from) good = { from, to };
   });
 
-  const most = (key: "speed" | "highest") => {
-    const values = points.map((p) => p[key]).filter((v) => v != null);
-    return values.length ? Math.max(...values) : null;
-  };
+  const all = (key: "speed" | "highest" | "spinUp" | "pitch") => points.filter(reaches).map((p) => p[key]).filter((v) => v != null);
+  const most = (key: "speed" | "highest" | "spinUp") => (all(key).length ? Math.max(...all(key)) : null);
   return {
-    average: points.reduce((sum, p) => sum + chance(p), 0) / Math.max(1, points.length),
+    average: averageOf(points),
+    weak: averageOf(points, "weakChance"),
     good,
     fastest: most("speed"),
     highest: most("highest"),
+    spinUp: most("spinUp"),
+    pitch: all("pitch").length ? { from: Math.min(...all("pitch")), to: Math.max(...all("pitch")) } : null,
   };
 }

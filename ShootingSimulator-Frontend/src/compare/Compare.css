@@ -129,7 +129,7 @@ button.shooter-row {
 
 .compare-row {
   display: grid;
-  grid-template-columns: minmax(130px, 1.6fr) 1fr 1.4fr 1fr 1fr;
+  grid-template-columns: minmax(120px, 1.5fr) 1fr 1.05fr 0.95fr 1fr 0.8fr 0.8fr;
   align-items: baseline;
   gap: 12px;
   padding: 9px 0;
@@ -164,12 +164,186 @@ button.shooter-row {
   color: var(--text-tertiary);
 }
 
+.compare-cell .compare-weak {
+  display: block;
+  color: var(--status-warn);
+}
+
 .compare-none {
   color: var(--text-tertiary);
 }
 
 .compare-label {
   display: none;
+}
+
+/* ---------- The advice ---------- */
+.compare-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compare-verdict .shot-verdict:empty {
+  display: none;
+}
+
+.advice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  min-height: 170px;
+}
+
+.advice > .btn-secondary {
+  align-self: flex-start;
+}
+
+.advice-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+.advice-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.advice-head .segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+}
+
+.advice-bar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 5px 12px;
+  margin-bottom: 12px;
+  font-size: 0.85rem;
+}
+
+.advice-bar b {
+  font-family: var(--font-number);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.advice-bar em {
+  font-style: normal;
+  color: var(--text-tertiary);
+}
+
+.advice-bar small {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  text-align: right;
+}
+
+.advice-track {
+  grid-column: 1 / -1;
+  align-self: center;
+  height: 6px;
+  background: var(--bg-input);
+  border-radius: 3px;
+}
+
+.advice-track > span {
+  display: block;
+  height: 100%;
+  background: var(--text-tertiary);
+  border-radius: 3px;
+}
+
+.advice-bar.rate {
+  grid-template-columns: 8.6em 1fr 2.4em 4.6em;
+  margin-bottom: 9px;
+}
+
+.advice-bar.rate .advice-track {
+  grid-column: auto;
+}
+
+.advice-bar.rate b {
+  text-align: right;
+}
+
+.advice-bar.best .advice-track > span {
+  background: var(--accent-team);
+}
+
+.change {
+  display: grid;
+  grid-template-columns: 1fr auto 82px;
+  align-items: center;
+  gap: 16px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.panel-header + .change {
+  padding-top: 0;
+  border: none;
+}
+
+.change-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.change-name {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.change-about,
+.change-note {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.change-note {
+  color: var(--text-tertiary);
+}
+
+.change-gain {
+  font-family: var(--font-number);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.change-gain.good {
+  color: var(--status-good);
+}
+
+.change-gain.bad {
+  color: var(--status-bad);
+}
+
+.change .btn-secondary {
+  justify-content: center;
+}
+
+.advice-rest {
+  margin: 12px 0 0;
+  line-height: 1.5;
+}
+
+.advice-rest b {
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 @media (max-width: 700px) {
@@ -202,21 +376,24 @@ button.shooter-row {
   }
 
   .compare-verdict {
-    flex: none;
     padding: 4px;
+  }
+
+  .compare-verdict .shot-verdict {
+    flex: none;
   }
 
   .compare-plot {
     height: 270px;
   }
 
-  /* A row has no room for five columns: the name, and under it what it can do */
+  /* A row has no room for all the columns: the name, and under it what it can do */
   .compare-row.head {
     display: none;
   }
 
   .compare-row {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1.15fr 0.9fr;
     gap: 10px 12px;
     padding: 14px 0;
   }
@@ -242,13 +419,60 @@ button.shooter-row {
   }
 
   .compare-cell b {
-    font-size: 1.05rem;
+    font-size: 1rem;
     font-weight: 600;
+    white-space: nowrap;
   }
 
   .compare-label {
     display: block;
     font-size: 0.78rem;
     color: var(--text-secondary);
+  }
+
+  .advice {
+    gap: 12px;
+  }
+
+  .advice-head {
+    padding: 0 4px;
+  }
+
+  .advice-head h3 {
+    font-size: 1.15rem;
+  }
+
+  .advice-bar {
+    font-size: 0.92rem;
+  }
+
+  .change {
+    grid-template-columns: 1fr auto;
+    gap: 8px 14px;
+    padding: 14px 0;
+  }
+
+  .change-name {
+    font-size: 0.98rem;
+  }
+
+  .change-about,
+  .change-note {
+    font-size: 0.84rem;
+  }
+
+  /* The gain stays beside the name, and the button goes under it */
+  .change-text {
+    grid-row: 1 / 3;
+  }
+
+  .change-gain {
+    align-self: start;
+    font-size: 1.25rem;
+    text-align: right;
+  }
+
+  .change .btn-secondary {
+    align-self: end;
   }
 }

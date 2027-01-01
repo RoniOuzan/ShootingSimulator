@@ -21,6 +21,7 @@ public final class RapidFire {
     private static final int STEPS = 500;
     private static final double GAP_SPAN = 4, GAP_STEP = 0.25;  // of the unevenness, in standard deviations
     private static final double SETTLED = 1e-9, NEVER = 1e-15;
+    private static final double READY = 0.99; // of the setpoint: less than that off is within the usual speed error
 
     private final Flywheel wheel;
     private final double ballMass;
@@ -65,6 +66,11 @@ public final class RapidFire {
      */
     public double recoveryTime() {
         return recoveryFrom(this.setpoint);
+    }
+
+    /** Seconds from standing still until the wheel is fast enough for the first ball. */
+    public double spinUpTime() {
+        return secondsFrom(0) - secondsFrom(READY * this.setpoint);
     }
 
     private double recoveryFrom(double before) {

@@ -14,8 +14,6 @@ import java.util.Random;
 public class FakeFlywheel {
 
     private static final double LOOP = 0.02, STEP = 0.001;
-    /** How long a ball stays on the wheel. */
-    private static final double CONTACT = 0.03;
 
     /** What really happened when a ball left. */
     public record Fired(double distance, double radialVelocity, double wheelSpeed) {}
@@ -28,6 +26,8 @@ public class FakeFlywheel {
     public double hood = 25;
     /** Share of its speed the wheel loses to every ball. */
     public double drop = 0.08;
+    /** Seconds a ball stays on the wheel. */
+    public double contact = 0.03;
     /** Standard deviation of the measured wheel speed, as a share of it. */
     public double noise = 0.004;
     /** How much of the gap to its setpoint the wheel closes per second, and how fast it can change (m/s²). */
@@ -68,8 +68,8 @@ public class FakeFlywheel {
     /** Shoots one ball now, and stops when it has left. */
     public void fire() {
         this.speedBeforeBall = this.wheel;
-        this.contactLeft = CONTACT;
-        run(CONTACT);
+        this.contactLeft = this.contact;
+        run(this.contact);
         this.fired.add(new Fired(this.distance, this.radialVelocity, this.speedBeforeBall));
         this.sensorLeft = 0.03;
     }
@@ -92,7 +92,7 @@ public class FakeFlywheel {
             this.time += STEP;
             this.wheel += acceleration * STEP;
             if (this.contactLeft > 0) {
-                this.wheel -= this.speedBeforeBall * this.drop * STEP / CONTACT;
+                this.wheel -= this.speedBeforeBall * this.drop * STEP / this.contact;
                 this.contactLeft -= STEP;
             }
             this.sensorLeft -= STEP;

@@ -16,6 +16,8 @@ export interface ShotRow {
   robotShot?: { number: string; time: string };
   /** How long the wheel took to get 90% of its speed back (ms), if the robot saw it. */
   recoveryMs?: number;
+  /** The share of the wheel's speed the ball took (%), if the robot saw it. */
+  speedLostPercent?: number;
 }
 
 export const SHOT_FIELDS = ["distance", "radialVelocity", "hood", "wheelSpeed", "missCm"] as const;
@@ -164,7 +166,7 @@ export function parseShots(rows: ShotRow[]): ParsedShots {
 /** The columns of a CSV file with a header: what the robot's ShotLogger writes (shotLoggerExport.ts) and toCsv copies. */
 const CSV_COLUMNS = {
   shot: "shot", time: "time",
-  distance: "distance_m", radialVelocity: "radial_velocity_mps", hood: "hood_deg", wheelSpeed: "wheel_speed_mps", recovery: "recovery_ms", missCm: "miss_cm",
+  distance: "distance_m", radialVelocity: "radial_velocity_mps", hood: "hood_deg", wheelSpeed: "wheel_speed_mps", recovery: "recovery_ms", speedLost: "speed_lost_percent", missCm: "miss_cm",
 } as const;
 type CsvColumn = keyof typeof CSV_COLUMNS;
 
@@ -207,6 +209,7 @@ export function parseCsv(text: string): { rows: ShotRow[]; skipped: number } {
         missCm: number("missCm"),
         robotShot,
         ...(isNumber(number("recovery")) && { recoveryMs: Number(number("recovery")) }),
+        ...(isNumber(number("speedLost")) && { speedLostPercent: Number(number("speedLost")) }),
       };
     } else {
       const cells = line.split(/[,;\t]/).map((c) => c.trim()).filter((c) => c !== "");
@@ -228,7 +231,7 @@ export const toCsv = (rows: ShotRow[]) =>
       const cells: Record<CsvColumn, string | number> = {
         shot: r.robotShot?.number ?? "", time: r.robotShot?.time ?? "",
         distance: r.distance, radialVelocity: r.radialVelocity, hood: r.hood, wheelSpeed: r.wheelSpeed,
-        recovery: r.recoveryMs ?? "", missCm: r.missCm,
+        recovery: r.recoveryMs ?? "", speedLost: r.speedLostPercent ?? "", missCm: r.missCm,
       };
       return (Object.keys(CSV_COLUMNS) as CsvColumn[]).map((column) => cells[column]).join(",");
     }),
@@ -237,14 +240,26 @@ export const toCsv = (rows: ShotRow[]) =>
 /** With fewer shots than this, the robot's 20 ms loops leave the recovery time too uncertain. */
 export const ENOUGH_RECOVERIES = 8;
 
-/** The wheel's recovery time over all the shots the robot could time (ms), and how far off it may be. Null without any. */
-export function recoveryOf(rows: ShotRow[]): { median: number; uncertainty: number | null; count: number } | null {
-  const times = rows.flatMap((r) => (r.recoveryMs != null && r.recoveryMs > 0 ? [r.recoveryMs] : [])).sort((a, b) => a - b);
-  const count = times.length;
+interface Measured {
+  median: number;
+  /** How far off it may be. */
+  uncertainty: number | null;
+  count: number;
+}
+
+/** The wheel's recovery time over all the shots the robot could time (ms). Null without any. */
+export const recoveryOf = (rows: ShotRow[]) => measured(rows.map((r) => r.recoveryMs));
+
+/** How much of the wheel's speed one ball takes (%). Null without any. */
+export const speedLostOf = (rows: ShotRow[]) => measured(rows.map((r) => r.speedLostPercent));
+
+function measured(values: (number | undefined)[]): Measured | null {
+  const known = values.filter((v) => v != null && v > 0).sort((a, b) => a! - b!) as number[];
+  const count = known.length;
   if (count === 0) return null;
-  const median = (times[Math.floor((count - 1) / 2)] + times[Math.ceil((count - 1) / 2)]) / 2;
-  const mean = times.reduce((sum, t) => sum + t, 0) / count;
-  const spread = Math.sqrt(times.reduce((sum, t) => sum + (t - mean) ** 2, 0) / Math.max(1, count - 1));
+  const median = (known[Math.floor((count - 1) / 2)] + known[Math.ceil((count - 1) / 2)]) / 2;
+  const mean = known.reduce((sum, v) => sum + v, 0) / count;
+  const spread = Math.sqrt(known.reduce((sum, v) => sum + (v - mean) ** 2, 0) / Math.max(1, count - 1));
   return { median, uncertainty: count < 2 ? null : (1.25 * spread) / Math.sqrt(count), count };
 }
 

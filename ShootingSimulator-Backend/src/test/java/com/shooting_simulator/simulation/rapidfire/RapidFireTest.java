@@ -89,6 +89,18 @@ class RapidFireTest {
     }
 
     @Test
+    void aMeasuredLossAndAWeakBatteryAreUsed() {
+        Flywheel usual = lastYears(), costly = new Flywheel(Motor.KRAKEN_X60, 2, 22.0 / 18, 0.0508, 0.0056, 60, 120, 0.08, 0.65, 1.4, 0);
+        assertEquals(1.4 * usual.drop(12, BALL), costly.drop(12, BALL), 1e-12);
+        assertEquals(usual, new Flywheel(Motor.KRAKEN_X60, 2, 22.0 / 18, 0.0508, 0.0056, 60, 120, 0.08, 0.65, 0, 0), "0 means not known");
+
+        Flywheel weak = costly.withBattery(9);
+        assertEquals(1.4, weak.loss());
+        assertEquals(9 / Flywheel.BATTERY, weak.topSpeed() / costly.topSpeed(), 0.01, "the top speed goes with the voltage");
+        assertTrue(weak.strongest(14) < 0.9 * costly.strongest(14), "and it can push less");
+    }
+
+    @Test
     void recoversAsFastAsAConstantTorqueLetsIt() {
         // 20 A of stator current is less than the voltage and the battery allow here, so the torque stays the same
         Flywheel wheel = wheel(Motor.KRAKEN_X60, 0.004, NO_LIMIT, 20, AT_ONCE);
@@ -104,6 +116,28 @@ class RapidFireTest {
         }
         double weak = new RapidFire(wheel(Motor.NEO, 0.0056, 40, 6, 0.06), BALL, 9).recoveryTime();
         assertTrue(weak > 0.12, "weak motors take longer than they are asked to: " + weak);
+    }
+
+    @Test
+    void spinsUpAsFastAsAConstantTorqueLetsIt() {
+        Flywheel wheel = wheel(Motor.KRAKEN_X60, 0.004, NO_LIMIT, 20, AT_ONCE);
+        double torque = 2 * (20 - 2) * 7.09 / 366 * 22 / 18; // at the wheel
+        double seconds = 0.004 * (8 / 0.65 / 0.0508) / torque;
+        assertEquals(0.99 * seconds, new RapidFire(wheel, BALL, 8).spinUpTime(), seconds * 0.005, "99% of the speed");
+    }
+
+    @Test
+    void spinsUpLikeTheRealController() {
+        double surface = 13;
+        DetailedWheel real = new DetailedWheel(0.6, 0.02, surface);
+        double full = real.speed, seconds = 0;
+        real.speed = 0;
+        for (; real.speed < 0.99 * full; seconds += DetailedWheel.STEP) real.run(DetailedWheel.STEP);
+
+        double spinUp = new RapidFire(lastYears(), BALL, surface * 0.65).spinUpTime();
+        assertEquals(1.05 * seconds, spinUp, 0.15 * seconds, "a little slower, as it counts on less voltage than this one's 12");
+        double heavy = new RapidFire(wheel(Motor.KRAKEN_X60, 0.0112, 60, 120, 0.08), BALL, surface * 0.65).spinUpTime();
+        assertTrue(heavy > 1.6 * spinUp, "a wheel twice as heavy takes much longer: " + spinUp + " and " + heavy);
     }
 
     /**

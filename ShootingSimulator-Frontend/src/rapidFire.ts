@@ -24,6 +24,8 @@ export interface Flywheel {
   recovery: number;
   /** Exit speed for every m/s of the wheel's surface. */
   efficiency: number;
+  /** How much of its speed a ball takes, for what its momentum alone would take. 1 until it is measured. */
+  loss: number;
 }
 
 export interface RapidFire {
@@ -47,6 +49,7 @@ export const DEFAULT_RAPID_FIRE: RapidFire = {
     statorLimit: 120,
     recovery: 0.08,
     efficiency: 0.65,
+    loss: 1,
   },
 };
 
@@ -65,8 +68,12 @@ export const wheelWeight = ({ inertia, wheelRadius }: Flywheel) => (2 * inertia)
 export const inertiaOf = (weight: number, wheelRadius: number) => (weight * wheelRadius ** 2) / 2;
 
 /** The share of its speed the wheel loses to one ball. The same as Flywheel.drop in the backend. */
-export const dropPerBall = ({ efficiency, wheelRadius, inertia }: Flywheel, ballMass: number) =>
-  Math.min(1, (ballMass * efficiency * wheelRadius ** 2) / inertia);
+export const dropPerBall = ({ efficiency, wheelRadius, inertia, loss }: Flywheel, ballMass: number) =>
+  Math.min(1, (loss * ballMass * efficiency * wheelRadius ** 2) / inertia);
+
+/** The same wheel, when one ball takes this share of its speed. */
+export const withDrop = (wheel: Flywheel, drop: number, ballMass: number): Flywheel =>
+  ({ ...wheel, loss: drop / dropPerBall({ ...wheel, loss: 1 }, ballMass) });
 
 /** The rate of fire that scores the most every second. Of rates that are about as good, the slowest. */
 export function bestRate({ byRate }: WheelResult): { rate: number; scored: number } {

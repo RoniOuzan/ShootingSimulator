@@ -1,7 +1,9 @@
 package com.shooting_simulator.simulation;
 
 import com.shooting_simulator.simulation.physics.TrajectorySolver;
+import com.shooting_simulator.simulation.rapidfire.Burst;
 import com.shooting_simulator.simulation.rapidfire.BurstSpeeds;
+import com.shooting_simulator.simulation.rapidfire.Flywheel;
 import com.shooting_simulator.simulation.records.PhysicalValues;
 import com.shooting_simulator.simulation.records.Sample;
 import com.shooting_simulator.simulation.records.TargetAxis;
@@ -28,6 +30,8 @@ import java.util.function.ToDoubleFunction;
  */
 public class HitChance {
 
+    /** Of a match, how much the battery is weak for when a shot is picked. More of it hardly helps then, and costs before. */
+    private static final double WEAK_SHARE = 0.2;
     private static final double PITCH_SPAN = 8;          // how far to follow the pitch error, in standard deviations (5 makes visible steps)
     private static final int PITCHES_PER_SIGMA = 2;      // enough for a normal distribution: finer changes nothing
     private static final double SPEED_SPAN = 1.5;        // how far past the flywheel limits to look for scoring speeds, as a factor
@@ -53,6 +57,8 @@ public class HitChance {
     private final double pitchStep;
     /** Null when every ball gets a wheel at full speed. */
     private final BurstSpeeds burst;
+    /** The same with a weak battery. */
+    private final BurstSpeeds weakBurst;
 
     private final Map<Long, List<SpeedRange>> gridPitches = new HashMap<>();
     // Most questions about one pitch come right after each other
@@ -77,7 +83,10 @@ public class HitChance {
         this.pitchSigma = Math.max(pitchError, MIN_SIGMA);
         this.speedSigma = Math.max(speedError, MIN_SIGMA); // at ERROR_SPEED
         this.pitchStep = this.pitchSigma / PITCHES_PER_SIGMA;
-        this.burst = this.physicalValues.rapidFire == null ? null : BurstSpeeds.of(this.physicalValues.rapidFire, this.physicalValues.mass);
+        Burst fired = this.physicalValues.rapidFire;
+        this.burst = fired == null ? null : BurstSpeeds.of(fired, this.physicalValues.mass);
+        this.weakBurst = fired == null ? null
+                : BurstSpeeds.of(new Burst(fired.ballsPerSecond(), fired.flywheel().withBattery(Flywheel.WEAK_BATTERY)), this.physicalValues.mass);
     }
 
     /**
@@ -109,10 +118,35 @@ public class HitChance {
      * before the flywheel is back at speed leaves slower. Without a rate of fire it is {@link #missChance}.
      */
     public double missChanceInBurst(double pitch, double speed) {
+        return missChanceInBurst(pitch, speed, this.burst);
+    }
+
+    /**
+     * What to pick a shot by: {@link #missChanceInBurst} over a match, for a part of which the battery is weak. The very best
+     * shot with a full one can be so close to the wheel's top speed that nearly every ball misses later on.
+     */
+    public double missChanceInMatch(double pitch, double speed) {
         if (this.burst == null) return missChance(pitch, speed);
 
-        double setpoint = this.burst.setpoint(speed);
-        double[] shares = this.burst.shares(setpoint);
+        double setpoint = this.burst.setpoint(speed), weakSetpoint = this.weakBurst.setpoint(speed);
+        double[] shares = this.burst.shares(setpoint), weakShares = this.weakBurst.shares(weakSetpoint);
+        if (setpoint != weakSetpoint) {
+            return (1 - WEAK_SHARE) * missChanceOfShares(pitch, setpoint, shares) + WEAK_SHARE * missChanceOfShares(pitch, weakSetpoint, weakShares);
+        }
+        // The same, but it takes only half as long
+        for (int i = 0; i < shares.length; i++) shares[i] = (1 - WEAK_SHARE) * shares[i] + WEAK_SHARE * weakShares[i];
+        return missChanceOfShares(pitch, setpoint, shares);
+    }
+
+    private double missChanceInBurst(double pitch, double speed, BurstSpeeds burst) {
+        if (burst == null) return missChance(pitch, speed);
+
+        double setpoint = burst.setpoint(speed);
+        return missChanceOfShares(pitch, setpoint, burst.shares(setpoint));
+    }
+
+    /** @param shares of the balls that leave at 0, 1, 2, ... equal steps up to the setpoint */
+    private double missChanceOfShares(double pitch, double setpoint, double[] shares) {
         return Math.max(0, overPitchErrors(pitch, ranges -> {
             double tooSlow = ranges.isEmpty() ? Double.MAX_VALUE : ranges.get(0).low() - PITCH_SPAN * sigmaAt(ranges.get(0).low());
             double miss = 0;
@@ -127,7 +161,16 @@ public class HitChance {
 
     /** The chance to score with this shot, from 0 to 1, as fast as the shooter fires. */
     public double hitChance(Trajectory shot) {
-        return 1 - missChanceInBurst(shot.getInitialShootingVelocity().getAngle().getDegrees(), shot.getInitialShootingVelocity().getNorm());
+        return hitChance(shot, this.burst);
+    }
+
+    /** The same shot, but the shooter fires like this. The robot aims as always: it does not know that its battery is weak. */
+    public double hitChance(Trajectory shot, Burst burst) {
+        return hitChance(shot, BurstSpeeds.of(burst, this.physicalValues.mass));
+    }
+
+    private double hitChance(Trajectory shot, BurstSpeeds burst) {
+        return 1 - missChanceInBurst(shot.getInitialShootingVelocity().getAngle().getDegrees(), shot.getInitialShootingVelocity().getNorm(), burst);
     }
 
     /**

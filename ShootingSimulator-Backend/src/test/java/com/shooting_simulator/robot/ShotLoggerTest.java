@@ -10,6 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -109,6 +110,38 @@ class ShotLoggerTest {
         }
     }
 
+    /** Also how much speed a ball takes, although the lowest speed is mostly over when the robot looks. */
+    @ParameterizedTest(name = "gain {0}, a ball takes {1} in {2} s, sensor {3}")
+    @CsvSource({"40, 0.07, 0.02, false", "28, 0.07, 0.02, false", "15, 0.07, 0.02, false", "28, 0.12, 0.02, false", "28, 0.05, 0.02, false",
+            "28, 0.07, 0.02, true", "28, 0.07, 0.01, false", "28, 0.07, 0.03, false"})
+    void measuresHowMuchSpeedABallTakes(double gain, double drop, double contact, boolean hasSensor) {
+        double overall = 0;
+        int seeds = 10, shots = 20;
+        for (int seed = 0; seed < seeds; seed++) {
+            FakeFlywheel robot = robot(seed);
+            robot.gain = gain;
+            robot.maxAcceleration = 200;
+            robot.drop = drop;
+            robot.contact = contact;
+            robot.hasSensor = hasSensor;
+            robot.spinUp(13);
+            double[] lost = new double[shots];
+            for (int i = 0; i < shots; i++) {
+                robot.setpoint = 13 + 0.02 * i;
+                robot.run(0.5);
+                robot.fire();
+                robot.run(0.6);
+                lost[i] = this.logger.getLastSpeedLost();
+            }
+            Arrays.sort(lost);
+            double median = (lost[shots / 2 - 1] + lost[shots / 2]) / 2; // as the Calibration tab does
+            assertEquals(drop, median, 0.3 * drop, "seed " + seed);
+            overall += median / seeds;
+        }
+        // It has to guess how long a ball is on the wheel, and how evenly it pushes, so it is up to a tenth off, and a little more when that is not the usual 20 ms
+        assertEquals(drop, overall, (contact == 0.02 ? 0.1 : 0.18) * drop, "on average over many robots");
+    }
+
     /** What spoils a recovery leaves it empty, and never costs the shot itself. */
     @Test
     void aRecoveryThatWasNotSeenIsLeftOut() throws IOException {
@@ -192,19 +225,20 @@ class ShotLoggerTest {
         assertTrue(files[0].getName().matches("shots-\\d{4}-\\d\\d-\\d\\d_\\d\\d-\\d\\d-\\d\\d\\.csv"), files[0].getName());
 
         List<String> lines = Files.readAllLines(files[0].toPath());
-        assertEquals("shot,time,distance_m,radial_velocity_mps,hood_deg,wheel_speed_mps,recovery_ms,miss_cm", lines.get(0));
+        assertEquals("shot,time,distance_m,radial_velocity_mps,hood_deg,wheel_speed_mps,recovery_ms,speed_lost_percent,miss_cm", lines.get(0));
         assertEquals(3, lines.size());
         for (int i = 0; i < 2; i++) {
             String[] cells = lines.get(i + 1).split(",", -1);
             ShotLogger.Shot shot = robot.logged.get(i);
-            assertEquals(8, cells.length);
+            assertEquals(9, cells.length);
             assertEquals(String.valueOf(i + 1), cells[0]);
             assertEquals(shot.distance(), Double.parseDouble(cells[2]), 0.006);
             assertEquals(shot.radialVelocity(), Double.parseDouble(cells[3]), 0.006);
             assertEquals(shot.hoodDegrees(), Double.parseDouble(cells[4]), 0.006);
             assertEquals(shot.wheelSurfaceSpeed(), Double.parseDouble(cells[5]), 0.006);
             assertTrue(Double.parseDouble(cells[6]) > 100, "this wheel is slow to recover: " + cells[6]);
-            assertEquals("", cells[7]);
+            assertEquals(8, Double.parseDouble(cells[7]), 3, "the share of its speed that a ball took");
+            assertEquals("", cells[8]);
         }
     }
 

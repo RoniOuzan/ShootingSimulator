@@ -1,4 +1,5 @@
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import type { ReactNode } from "react";
 import { ChartTooltip } from "../components/ChartParts";
 import { CHART, axisProps } from "../components/chartTheme";
 import { LineSwatch } from "./ShooterList";
@@ -31,13 +32,20 @@ function distanceTicks(from: number, to: number) {
 function Verdict({ first, second }: { first: [ComparedShooter, Score]; second?: [ComparedShooter, Score] }) {
   const [best, { average }] = first;
   const nameOf = ({ id, name }: ComparedShooter, isFirst = false) => (id !== IN_SETTINGS ? name : isFirst ? "The one in Settings" : "the one in Settings");
-  if (!second) return <><b>{nameOf(best, true)}</b> scores {outOf100(average)} of 100 balls on average. Save another shooter to compare it with.</>;
+  if (!second) return <><b>{nameOf(best, true)}</b> scores {outOf100(average)} of 100 balls on average.</>;
   const more = Math.round((average - second[1].average) * 100);
   if (more < 1) return <><b>{nameOf(best, true)}</b> and <b>{nameOf(second[0])}</b> score about the same: {outOf100(average)} of 100 balls on average.</>;
   return <><b>{nameOf(best, true)}</b> scores the most: {outOf100(average)} of 100 balls on average, {more} more than {nameOf(second[0])}.</>;
 }
 
-export default function CompareResultsPanel({ shooters, ballsPerSecond }: { shooters: ComparedShooter[]; ballsPerSecond: number }) {
+interface Props {
+  shooters: ComparedShooter[];
+  ballsPerSecond: number;
+  /** What to do about it, right under who scores the most. */
+  headline: ReactNode;
+}
+
+export default function CompareResultsPanel({ shooters, ballsPerSecond, headline }: Props) {
   const ranked = shooters
     .map((shooter): [ComparedShooter, Score] => [shooter, scoreOf(shooter.points)])
     .sort(([, a], [, b]) => b.average - a.average);
@@ -50,8 +58,11 @@ export default function CompareResultsPanel({ shooters, ballsPerSecond }: { shoo
   const ticks = scoreTicks(Math.min(...shooters.flatMap(({ points }) => points.map((p) => p.hitChance ?? 1))));
 
   return (
-    <div className="result-block">
-      <p className="shot-verdict compare-verdict"><Verdict first={ranked[0]} second={ranked[1]} /></p>
+    <>
+      <div className="compare-verdict">
+        <p className="shot-verdict"><Verdict first={ranked[0]} second={ranked[1]} /></p>
+        <p className="shot-verdict">{headline}</p>
+      </div>
 
       <section className="view-panel compare-chart">
         <header className="panel-header">
@@ -82,27 +93,30 @@ export default function CompareResultsPanel({ shooters, ballsPerSecond }: { shoo
 
       <section className="view-panel compare-table" role="table" aria-label="The shooters compared">
         <div className="compare-row head" role="row">
-          {["Shooter", "On average", "9 of 10 score from", "Fastest shot", "Ball flies up to"].map((title) => <span key={title} role="columnheader">{title}</span>)}
+          {["Shooter", "On average", "9 of 10 from", "Hood uses", "Fastest shot", "Spins up in", "Flies up to"].map((title) => <span key={title} role="columnheader">{title}</span>)}
         </div>
-        {ranked.map(([{ id, name, line }, { average, good, fastest, highest }]) => (
+        {ranked.map(([{ id, name, line }, { average, weak, good, pitch, fastest, spinUp, highest }]) => (
           <div key={id} className="compare-row" role="row">
             <span className="compare-name" role="cell"><LineSwatch line={line} /> {name}</span>
-            <Cell label="On average" value={outOf100(average)} unit="of 100" />
-            <Cell label="9 of 10 score from" value={good && (good.to > good.from ? `${meters(good.from)}–${meters(good.to)}` : meters(good.from))} unit="m" />
+            <Cell label="On average" value={outOf100(average)} unit="of 100" note={average - weak >= 0.01 ? `${outOf100(weak)} at 9 V` : undefined} />
+            <Cell label="9 of 10 from" value={good && (good.to > good.from ? `${meters(good.from)}–${meters(good.to)}` : meters(good.from))} unit="m" />
+            <Cell label="Hood uses" value={pitch && (Math.round(pitch.to) > Math.round(pitch.from) ? `${Math.round(pitch.from)}–${Math.round(pitch.to)}` : Math.round(pitch.from))} unit="°" />
             <Cell label="Fastest shot" value={fastest && meters(fastest)} unit="m/s" />
-            <Cell label="Ball flies up to" value={highest && meters(highest)} unit="m" />
+            <Cell label="Spins up in" value={spinUp && spinUp.toFixed(1)} unit="s" />
+            <Cell label="Flies up to" value={highest && meters(highest)} unit="m" />
           </div>
         ))}
       </section>
-    </div>
+    </>
   );
 }
 
-function Cell({ label, value, unit }: { label: string; value: string | number | null; unit: string }) {
+function Cell({ label, value, unit, note }: { label: string; value: string | number | null; unit: string; note?: string }) {
   return (
     <span className="compare-cell" role="cell">
       <span className="compare-label">{label}</span>
-      {value === null ? <span className="compare-none">nowhere</span> : <b>{value} <small>{unit}</small></b>}
+      {value === null ? <span className="compare-none">nowhere</span> : <b>{value}{unit !== "°" && " "}<small>{unit}</small></b>}
+      {note && <small className="compare-weak" title="With a weak battery">{note}</small>}
     </span>
   );
 }

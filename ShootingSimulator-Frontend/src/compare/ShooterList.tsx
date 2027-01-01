@@ -3,7 +3,7 @@ import ControlSlider from "../components/ControlSlider";
 import { ChevronDown, Plus } from "../components/Icons";
 import { FlywheelFields } from "../components/RateOfFire";
 import type { HardwareLimits } from "../types";
-import { LINES, MOST_SHOOTERS, isSameShooter, lineOf, summaryOf, withRecovery, type Shooter, type ShooterParts } from "./shooters";
+import { MOST_SHOOTERS, isSameShooter, lineOf, newShooter, summaryOf, withRecovery, type Shooter, type ShooterParts } from "./shooters";
 
 const MAX_NAME = 24;
 
@@ -32,10 +32,9 @@ export default function ShooterList({ shooters, onChange, current, onUse, ballMa
   const same = shooters.find((shooter) => isSameShooter(shooter, current));
 
   const add = (parts: ShooterParts, name: string) => {
-    const line = LINES.findIndex((_, i) => i > 0 && !shooters.some((shooter) => shooter.line === i));
-    const id = String(Date.now());
-    onChange([...shooters, { ...parts, id, name, line }]);
-    setOpenId(id);
+    const shooter = newShooter(shooters, parts, name);
+    onChange([...shooters, shooter]);
+    setOpenId(shooter.id);
   };
   const newName = () => {
     let number = shooters.length + 1;
@@ -145,7 +144,7 @@ function ShooterFields({ shooter, ballMass, isUsed, isFull, onChange, onUse, onC
           onChange={(changed) => onChange({ flywheel: withRecovery(flywheel, changed.flywheel) })}
           ballMass={ballMass}
           isCalibrated={shooter.mechanism !== null}
-          recoveryHint="An estimate: it changes by itself with the motors, the gears and the weight below."
+          recoveryHint="An estimate. It changes with the motors, gears and weight below, as if the controller keeps its gain."
         />
       </details>
 
