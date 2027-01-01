@@ -14,6 +14,10 @@ export interface ShotRow {
   missCm: string;
   /** Where this landing was measured, if not where most of them were. */
   landedAt?: MeasuredAt;
+  /** Its number in the list of the step-by-step calibration. */
+  step?: number;
+  /** Of a shot while driving in that list: where on the tape the ball left and landed (m), as typed. */
+  onTape?: { left: string; landed: string };
   /** The number and time the robot logged this shot with, to find it in the notes of where the shots landed. */
   robotShot?: { number: string; time: string };
   /** How long the wheel took to get 90% of its speed back (ms), if the robot saw it. */

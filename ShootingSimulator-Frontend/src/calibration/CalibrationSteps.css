@@ -1,0 +1,444 @@
+/* The short calibration: three cards under each other, also on a wide screen. */
+.calib-steps-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  padding: 20px 24px 40px;
+  overflow-y: auto;
+}
+
+.calib-modes {
+  flex: none;
+  align-self: flex-start;
+  width: 260px;
+}
+
+.calib-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.view-panel.step-card {
+  flex: none;
+  min-height: 0;
+  gap: 14px;
+  padding: 18px 20px;
+}
+
+.step-card.waiting {
+  opacity: 0.5;
+}
+
+.step-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.step-title h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.step-number {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  background: var(--bg-hover);
+  border-radius: 50%;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.step-number.done {
+  background: var(--status-good);
+  color: #08210f;
+}
+
+.step-count {
+  font-family: var(--font-number);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.step-summary,
+.step-check,
+.step-next p {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.step-next b {
+  color: var(--status-good);
+}
+
+.step-check .link-btn {
+  margin-left: 6px;
+}
+
+.link-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--accent-team);
+  font: inherit;
+  cursor: pointer;
+}
+
+.step-fields {
+  display: flex;
+  flex-direction: column;
+}
+
+.step-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 0.88rem;
+}
+
+.step-field small {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.step-range {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+
+.step-input {
+  width: 84px;
+  height: 38px;
+  padding: 0 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-family: var(--font-number);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.step-input.small {
+  width: 64px;
+  height: 32px;
+  font-size: 0.9rem;
+}
+
+.step-input::placeholder {
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  color: var(--text-tertiary);
+}
+
+.step-input:focus {
+  outline: none;
+  border-color: var(--border-focus);
+}
+
+.step-input.invalid {
+  border-color: var(--status-bad);
+}
+
+.step-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.step-buttons .hint {
+  flex: 1 1 200px;
+}
+
+.step-note {
+  margin: 0;
+}
+
+/* ---------- What to measure ---------- */
+.step-how {
+  display: grid;
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+}
+
+.step-how ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.shot-picture {
+  width: 100%;
+  height: auto;
+}
+
+.pic-path {
+  fill: none;
+  stroke: var(--accent-team);
+  stroke-width: 2.5;
+}
+
+.pic-height,
+.pic-drop {
+  stroke: var(--text-tertiary);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.pic-tape {
+  stroke: var(--text-secondary);
+  stroke-width: 1.5;
+}
+
+.pic-shooter {
+  fill: var(--bg-hover);
+  stroke: var(--text-tertiary);
+}
+
+.pic-label,
+.pic-note {
+  font-size: 11px;
+  fill: var(--text-secondary);
+}
+
+.pic-letter {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pic-a,
+.pic-letter.a {
+  fill: #6ea8fe;
+}
+
+.pic-b,
+.pic-letter.b {
+  fill: #f0a04b;
+}
+
+/* ---------- The list ---------- */
+.shot-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.shot-group h4 small {
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
+.shot-group > .hint {
+  margin: 4px 0 0;
+}
+
+.shot-letter {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: #6ea8fe;
+  color: #07152e;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.shot-letter.b {
+  background: #f0a04b;
+  color: #2b1602;
+}
+
+.shot-letter.c {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.shot-group ol {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shot-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.shot-number {
+  width: 2ch;
+  font-family: var(--font-number);
+  font-size: 0.82rem;
+  color: var(--text-tertiary);
+}
+
+.shot-line.done .shot-number {
+  color: var(--status-good);
+}
+
+.shot-set {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.95rem;
+}
+
+.shot-set b {
+  margin-right: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.shot-set small {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+}
+
+.shot-line.left-out .shot-set small {
+  color: var(--status-warn);
+}
+
+.shot-fields {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.shot-fields .step-input {
+  width: 72px;
+}
+
+/* ---------- The result ---------- */
+.step-verdict {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.step-verdict.good {
+  color: var(--status-good);
+}
+
+.step-verdict.bad {
+  color: var(--status-warn);
+}
+
+/* Already on a card */
+.step-card .calib-finding {
+  padding: 16px;
+  background: var(--bg-input);
+}
+
+.step-next {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 700px) {
+  .calib-steps-view {
+    gap: 12px;
+    padding: 4px 16px 24px;
+    overscroll-behavior: contain;
+  }
+
+  .calib-modes {
+    width: 100%;
+  }
+
+  .app-container .calibration-view .calib-modes {
+    order: 0;
+  }
+
+  .calib-steps {
+    gap: 12px;
+  }
+
+  .view-panel.step-card {
+    padding: 16px;
+  }
+
+  .step-title h3 {
+    font-size: 1.1rem;
+  }
+
+  .step-field {
+    min-height: 56px;
+    font-size: 0.95rem;
+  }
+
+  .step-summary,
+  .step-check,
+  .step-next p,
+  .step-how ul {
+    font-size: 0.92rem;
+  }
+
+  /* An iPhone zooms the page into any text field smaller than 16px */
+  .step-input,
+  .step-input.small {
+    height: 44px;
+    border-color: transparent;
+    font-size: 1.05rem;
+  }
+
+  .step-input.invalid {
+    border-color: var(--status-bad);
+  }
+
+  .step-how,
+  .shot-group ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .step-buttons .calculate-btn,
+  .step-buttons .btn-secondary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .shot-line {
+    min-height: 60px;
+  }
+
+  .shot-set {
+    font-size: 1.05rem;
+  }
+
+  .shot-set small {
+    font-size: 0.8rem;
+  }
+}

@@ -1,5 +1,6 @@
-import { dropPerBall, withDrop, type Flywheel, type RapidFire } from "../rapidFire";
-import { ENOUGH_RECOVERIES, recoveryOf, speedLostOf, type ShotRow } from "./calibration";
+import { dropPerBall, type RapidFire } from "../rapidFire";
+import { measuredWheel } from "./applyResult";
+import { ENOUGH_RECOVERIES, type ShotRow } from "./calibration";
 
 interface Props {
   rows: ShotRow[];
@@ -14,20 +15,13 @@ const METHOD_ERROR = 0.1;
 
 /** What the robot's shots say about the flywheel: how much speed a ball takes, and how soon it is back. */
 export default function RecoveryCard({ rows, rapidFire, ballMass, onUse }: Props) {
-  const recovery = recoveryOf(rows);
-  // Older robot files don't have it
-  const lost = speedLostOf(rows);
-  if (!recovery) return null;
-
-  const { flywheel } = rapidFire;
-  const now = { recovery: Math.round(flywheel.recovery * 1000), lost: percent(dropPerBall(flywheel, ballMass)) };
+  const wheel = measuredWheel(rows, rapidFire, ballMass);
+  if (!wheel) return null;
+  // Older robot files don't say how much speed a ball takes
+  const { recovery, lost, isUsed } = wheel;
+  const now = { recovery: Math.round(rapidFire.flywheel.recovery * 1000), lost: percent(dropPerBall(rapidFire.flywheel, ballMass)) };
   const measured = { recovery: Math.round(recovery.median), lost: lost && lost.median.toFixed(1) };
-  const isUsed = measured.recovery === now.recovery && (!lost || measured.lost === now.lost);
-
-  const use = () => {
-    const timed: Flywheel = { ...flywheel, recovery: measured.recovery / 1000 };
-    onUse({ ...rapidFire, flywheel: lost ? withDrop(timed, lost.median / 100, ballMass) : timed });
-  };
+  const use = () => onUse(wheel.rapidFire);
 
   return (
     <section className="view-panel calib-panel calib-recovery">
