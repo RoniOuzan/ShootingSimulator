@@ -99,20 +99,16 @@ export interface CalibrationResult {
   /** The hood-to-pitch line that was asked for: what the hood says, without hoodOffset. */
   mechanism: Mechanism;
   eta: { hoodRef: number; atRef: number; slope: number };
+  /** The ball leaves at eta(hood) × wheel + this (m/s): not 0 when the efficiency changes with wheel speed. */
+  extraSpeed: Determination;
+  /** Of the shots that were used. */
   minHood: number;
   maxHood: number;
-  etaAtMinHood: number;
-  etaAtMaxHood: number;
+  minWheel: number;
+  maxWheel: number;
   rms: number;
   explainedShots: number;
   shots: ShotResult[];
-  speedCheck: {
-    enoughData: boolean;
-    significant: boolean;
-    effectPercent: number | null;
-    scatterPercent: number | null;
-    message: string;
-  };
   /** Null when too few shots were fired with the same setting. */
   errors: ShooterErrors | null;
 }
@@ -320,6 +316,10 @@ export function undo(mistake: Mistake, entered: Entered): Entered {
       return { ...entered, rows: landingsFrom(-1) };
   }
 }
+
+/** The share of the wheel's speed that the ball gets. */
+export const efficiencyAt = ({ eta, extraSpeed }: CalibrationResult, hood: number, wheelSpeed: number) =>
+  eta.atRef + eta.slope * (hood - eta.hoodRef) + extraSpeed.value / wheelSpeed;
 
 /** The hood-to-pitch line with the ball's real angle. */
 export const realMechanism = (result: CalibrationResult): Mechanism => ({

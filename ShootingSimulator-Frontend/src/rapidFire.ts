@@ -59,9 +59,13 @@ export const completeRapidFire = (saved?: Partial<RapidFire>): RapidFire => ({
   flywheel: { ...DEFAULT_RAPID_FIRE.flywheel, ...saved?.flywheel },
 });
 
-/** How fast a calibrated shooter shoots for its wheel speed, in the middle of the hood angles it was measured at. */
-export const averageEfficiency = (m: ExportMechanism) =>
-  m.efficiencyAtRef + m.efficiencyPerHoodDegree * ((m.minHood + m.maxHood) / 2 - m.hoodRef);
+const TYPICAL_EXIT_SPEED = 8; // m/s
+
+/** How fast a calibrated shooter shoots for its wheel speed: a typical shot, in the middle of the hood angles it was measured at. */
+export function averageEfficiency(m: ExportMechanism) {
+  const efficiency = m.efficiencyAtRef + m.efficiencyPerHoodDegree * ((m.minHood + m.maxHood) / 2 - m.hoodRef);
+  return (efficiency * TYPICAL_EXIT_SPEED) / (TYPICAL_EXIT_SPEED - (m.extraSpeed ?? 0));
+}
 
 /** What the wheel would weigh if it were solid: easier to know than its inertia, and close enough. */
 export const wheelWeight = ({ inertia, wheelRadius }: Flywheel) => (2 * inertia) / wheelRadius ** 2;

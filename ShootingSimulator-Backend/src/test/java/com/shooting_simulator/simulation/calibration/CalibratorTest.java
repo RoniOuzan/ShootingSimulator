@@ -106,7 +106,7 @@ class CalibratorTest {
     }
 
     private static CalibrationResult calibrate(PhysicalValues startingGuess, List<CalibrationShot> shots, boolean fitDrag, boolean fitLift) {
-        return new Calibrator(SHOOTER_HEIGHT, startingGuess, HOOD, shots).calibrate(fitDrag, fitLift, false, true);
+        return new Calibrator(SHOOTER_HEIGHT, startingGuess, HOOD, shots).calibrate(fitDrag, fitLift, false, false, true);
     }
 
     private static PhysicalValues guess(double drag, double lift) {
@@ -196,7 +196,7 @@ class CalibratorTest {
     private static final double FLOOR = 0.075;
 
     private static ShooterErrors errorsOf(List<CalibrationShot> shots) {
-        return new Calibrator(SHOOTER_HEIGHT, PLAIN.projectile(), HOOD, shots).calibrate(false, false, false, true).errors();
+        return new Calibrator(SHOOTER_HEIGHT, PLAIN.projectile(), HOOD, shots).calibrate(false, false, false, false, true).errors();
     }
 
     @ParameterizedTest(name = "{0} deg {1} m/s")
@@ -300,22 +300,58 @@ class CalibratorTest {
         assertTrue(driving.rms() > standing.rms() * 1.5, "standing " + standing.rms() + " driving " + driving.rms());
     }
 
-    @Test
-    void wheelSpeedDependenceIsFlagged() {
-        Truth slipping = new Truth(0.5, 1.0, 0.62, 0.003, -0.01);
-        CalibrationResult result = calibrate(slipping.projectile(), shoot(slipping, 0.02, 5, STATIONARY, DRIVING), false, false);
-        assertTrue(result.speedCheck().enoughData(), result.speedCheck().message());
-        assertTrue(result.speedCheck().significant(), result.speedCheck().message());
+    /** The same hood angles from close and far, so with a slow and a fast wheel. */
+    private static final double[][] SLOW_AND_FAST_ON_FLOOR = {{2.5, 18}, {5.5, 18}, {3, 26}, {7, 26}, {3.5, 34}, {7.5, 34}};
+    private static final double[][] SLOW_AND_FAST_AT_TARGET = {{2, 18}, {5, 18}, {3, 26}, {6.5, 26}, {4, 34}, {7, 34}};
 
-        CalibrationResult plain = calibrate(PLAIN.projectile(), shoot(PLAIN, 0.02, 5, STATIONARY, DRIVING), false, false);
-        assertTrue(plain.speedCheck().enoughData(), plain.speedCheck().message());
-        assertFalse(plain.speedCheck().significant(), plain.speedCheck().message());
+    private static CalibrationResult findWheelSpeed(Truth truth, double noise, long seed, boolean fitWheelSpeed) {
+        List<CalibrationShot> shots = new ArrayList<>(shoot(truth, FLOOR, 0, noise, seed, SLOW_AND_FAST_ON_FLOOR, new double[0][]));
+        shots.addAll(shoot(truth, TARGET_HEIGHT, 0, noise, seed + 1000, SLOW_AND_FAST_AT_TARGET, new double[0][]));
+        return new Calibrator(SHOOTER_HEIGHT, truth.projectile(), HOOD, shots).calibrate(true, false, true, fitWheelSpeed, true);
+    }
+
+    /** How far off the share of the wheel's speed that the ball gets is, on average over slow and fast wheels. */
+    private static double shareOff(Truth truth, CalibrationResult result) {
+        double off = 0;
+        for (double wheel : new double[]{10, 12, 14, 16}) {
+            off += Math.abs(result.eta().at(26) + result.extraSpeed().value() / wheel - truth.eta(26, wheel)) / 4;
+        }
+        return off;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-0.01", "0", "0.006"})
+    void slowAndFastShotsShowHowTheEfficiencyChangesWithWheelSpeed(double perMps) {
+        Truth truth = new Truth(0.5, 1.0, 0.62, 0.003, perMps);
+        double off = 0, without = 0;
+        int seeds = 10;
+        for (int seed = 0; seed < seeds; seed++) {
+            CalibrationResult result = findWheelSpeed(truth, 0.05, seed, true);
+            assertNotEquals(Status.UNDETERMINED, result.extraSpeed().status(), "seed " + seed);
+            assertTrue(result.minWheel() < 11 && result.maxWheel() > 14, "slow and fast: " + result.minWheel() + " to " + result.maxWheel());
+            off += shareOff(truth, result) / seeds;
+            without += shareOff(truth, findWheelSpeed(truth, 0.05, seed, false)) / seeds;
+        }
+        assertTrue(off < 0.013, "the share is off by " + off);
+        if (perMps != 0) assertTrue(without > 1.8 * off, "without it " + without + ", with it " + off);
     }
 
     @Test
-    void tooFewShotsForTheSpeedCheckSaySo() {
-        CalibrationResult result = calibrate(PLAIN.projectile(), shoot(PLAIN, 0.02, 6, new double[][]{{3, 27}}, new double[0][]), false, false);
-        assertFalse(result.speedCheck().enoughData());
+    void anEfficiencyThatDoesntChangeStaysThatWay() {
+        // At one height a wrong hood angle would look the same, so it takes more to be sure
+        int used = 0;
+        for (int seed = 0; seed < 20; seed++) {
+            CalibrationResult result = new Calibrator(SHOOTER_HEIGHT, PLAIN.projectile(), HOOD, shoot(PLAIN, 0.05, seed, STATIONARY, DRIVING))
+                    .calibrate(true, false, true, true, true);
+            if (result.extraSpeed().status() == Status.UNDETERMINED) assertEquals(0, result.extraSpeed().value());
+            else used++;
+        }
+        assertTrue(used <= 1, "used " + used + " times of 20");
+        assertEquals(Status.KEPT, findWheelSpeed(PLAIN, 0.05, 1, false).extraSpeed().status());
+
+        CalibrationResult oneSetting = new Calibrator(SHOOTER_HEIGHT, PLAIN.projectile(), HOOD, shoot(PLAIN, 0.02, 6, new double[][]{{3, 27}}, new double[0][]))
+                .calibrate(false, false, true, true, true);
+        assertEquals(Status.UNDETERMINED, oneSetting.extraSpeed().status());
     }
 
     @Test
@@ -349,8 +385,8 @@ class CalibratorTest {
         PhysicalValues set = TestFixtures.physical(0, 90, 1, 30, 0.5, 1.0, "FOOTBALL");
         set.liftCoeff = 0.25;
 
-        assertEquals(0.12, new Calibrator(SHOOTER_HEIGHT, byDefault, HOOD, shots).calibrate(false, false, false, true).lift().value(), 1e-12);
-        assertEquals(0.25, new Calibrator(SHOOTER_HEIGHT, set, HOOD, shots).calibrate(false, false, false, true).lift().value(), 1e-12);
+        assertEquals(0.12, new Calibrator(SHOOTER_HEIGHT, byDefault, HOOD, shots).calibrate(false, false, false, false, true).lift().value(), 1e-12);
+        assertEquals(0.25, new Calibrator(SHOOTER_HEIGHT, set, HOOD, shots).calibrate(false, false, false, false, true).lift().value(), 1e-12);
 
         // And it changes the flight. (On this steep shot more lift lands it shorter: lift acts at right angles to the
         // velocity, so while climbing steeply it pushes back as much as up.)
@@ -372,7 +408,7 @@ class CalibratorTest {
     }
 
     private static CalibrationResult findHood(List<CalibrationShot> shots) {
-        return new Calibrator(SHOOTER_HEIGHT, PLAIN.projectile(), HOOD, shots).calibrate(true, false, true, true);
+        return new Calibrator(SHOOTER_HEIGHT, PLAIN.projectile(), HOOD, shots).calibrate(true, false, true, false, true);
     }
 
     @ParameterizedTest
@@ -402,7 +438,7 @@ class CalibratorTest {
         assertEquals(Status.UNDETERMINED, result.hoodOffset().status());
         assertEquals(0, result.hoodOffset().value());
 
-        CalibrationResult notAsked = new Calibrator(SHOOTER_HEIGHT, PLAIN.projectile(), HOOD, atBothHeights(3, 0.03, 1)).calibrate(true, false, false, true);
+        CalibrationResult notAsked = new Calibrator(SHOOTER_HEIGHT, PLAIN.projectile(), HOOD, atBothHeights(3, 0.03, 1)).calibrate(true, false, false, false, true);
         assertEquals(Status.KEPT, notAsked.hoodOffset().status());
         assertEquals(0, notAsked.hoodOffset().value());
     }
@@ -429,7 +465,7 @@ class CalibratorTest {
             assertEquals(clean.eta().at(27), result.eta().at(27), 0.01, "seed " + seed);
             assertEquals(1, Math.abs(result.shots().get(5).residual()), 0.3, "it still says how far off it is");
 
-            CalibrationResult withThem = new Calibrator(SHOOTER_HEIGHT, guess(0.5, 1.0), HOOD, shots).calibrate(true, false, false, false);
+            CalibrationResult withThem = new Calibrator(SHOOTER_HEIGHT, guess(0.5, 1.0), HOOD, shots).calibrate(true, false, false, false, false);
             assertEquals(List.of(), leftOut(withThem));
         }
     }
