@@ -4,7 +4,8 @@ import { CHART, axisProps, legendStyle } from "../components/chartTheme";
 import { ChartTooltip } from "../components/ChartParts";
 import { liftFromSpin, liftValueOf, type AerodynamicParams, type HardwareLimits } from "../types";
 import type { ExportMechanism } from "../surface/mechanismExport";
-import { ENOUGH_AT_EACH_HEIGHT, STATUS_LABEL, STATUS_TONE, efficiencyAt, isStanding, realMechanism, type CalibrationResult, type Determination, type Mechanism, type ParsedShot } from "./calibration";
+import { cantExport, flightChanges, round, round3, sameConversion, toExportMechanism, usable } from "./applyResult";
+import { ENOUGH_AT_EACH_HEIGHT, STATUS_LABEL, STATUS_TONE, efficiencyAt, isStanding, type CalibrationResult, type Determination, type Mechanism, type ParsedShot } from "./calibration";
 
 interface Props {
   result: CalibrationResult;
@@ -21,35 +22,6 @@ interface Props {
   children?: ReactNode;
 }
 
-const round = (v: number, digits: number) => Number(v.toFixed(digits));
-
-/** The export's calibration from this fit, rounded to what matters. */
-function toExportMechanism(result: CalibrationResult): ExportMechanism {
-  return {
-    ...realMechanism(result),
-    hoodRef: round(result.eta.hoodRef, 2),
-    efficiencyAtRef: round(result.eta.atRef, 5),
-    efficiencyPerHoodDegree: round(result.eta.slope, 6),
-    extraSpeed: round(result.extraSpeed.value, 3),
-    minHood: round(result.minHood, 2),
-    maxHood: round(result.maxHood, 2),
-    source: {
-      date: new Date().toISOString().slice(0, 10),
-      shots: result.explainedShots,
-      typicalMissCm: round(result.rms * 100, 1),
-    },
-  };
-}
-
-/** Same conversion, whenever and from however many shots it was made. */
-const sameConversion = (a: ExportMechanism, b: ExportMechanism) =>
-  a.pitchAtZero === b.pitchAtZero && a.pitchPerHoodDegree === b.pitchPerHoodDegree && a.hoodRef === b.hoodRef
-  && a.efficiencyAtRef === b.efficiencyAtRef && a.efficiencyPerHoodDegree === b.efficiencyPerHoodDegree
-  && (a.extraSpeed ?? 0) === (b.extraSpeed ?? 0)
-  && a.minHood === b.minHood && a.maxHood === b.maxHood;
-
-const usable = (d: Determination) => d.status === "FITTED" || d.status === "LOOSE";
-const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /** {@code current}: the sidebar's value now, or null when it is not comparable (the shape changed since the fit). */
 function FlightStat({ label, d, current, digits }: { label: string; d: Determination; current: number | null; digits: number }) {
@@ -139,21 +111,8 @@ export default function CalibrationResults({
   // The fit belongs to the shape it was run for; after a shape change its values would land in the wrong place.
   const sameShape = result.shape === aerodynamics.shape;
   const spinLift = liftFromSpin(result.shape);
-  const liftName = spinLift ? "spin" : "lift coeff.";
   const currentLift = liftValueOf(aerodynamics);
-  const newDrag = usable(result.drag) ? round3(result.drag.value) : null;
-  const newLift = usable(result.lift) ? round3(result.lift.value) : null;
-  const changes: Partial<AerodynamicParams> = {};
-  const changeNames: string[] = [];
-  if (sameShape && newDrag != null && newDrag !== round3(aerodynamics.dragCoeff)) {
-    changes.dragCoeff = newDrag;
-    changeNames.push(`drag ${newDrag}`);
-  }
-  if (sameShape && newLift != null && newLift !== round3(currentLift)) {
-    if (spinLift) changes.spinRPSPerMS = newLift;
-    else changes.liftCoeff = newLift;
-    changeNames.push(`${liftName} ${newLift}`);
-  }
+  const { changes, names: changeNames } = flightChanges(result, aerodynamics);
   const hasChanges = changeNames.length > 0;
 
   const slope = result.eta.slope;
@@ -164,11 +123,8 @@ export default function CalibrationResults({
   const fitMechanism = result.mechanism;
   const mechanismChanged = fitMechanism.pitchAtZero !== currentMechanism.pitchAtZero
     || fitMechanism.pitchPerHoodDegree !== currentMechanism.pitchPerHoodDegree;
-  const exportBlocker = result.explainedShots === 0 ? "No shot could be explained, so there is no efficiency to use."
-    : fitMechanism.pitchPerHoodDegree === 0 ? "The hood-to-pitch line needs a non-zero slope."
-    : forExport.efficiencyAtRef <= 0 ? "The fitted efficiency is not positive; check the shots."
-    : mechanismChanged ? "The hood-to-pitch line changed since this fit. Calibrate again."
-    : null;
+  const exportBlocker = cantExport(result)
+    ?? (mechanismChanged ? "The hood-to-pitch line changed since this fit. Calibrate again." : null);
   const alreadyInExport = exportBlocker == null && exportMechanism != null && sameConversion(exportMechanism, forExport);
   const sign = (v: number) => (v < 0 ? "−" : "+");
   const conversion = [

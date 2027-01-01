@@ -1,7 +1,5 @@
-import { isStanding, type CalibrationReply, type CalibrationResult, type Determination, type MeasuredAt, type Mechanism, type Mistake, type ParsedShot } from "./calibration";
-
-/** More than this and something is wrong, m: balls of one setting usually land within 10 to 15 cm. */
-const POOR_AGREEMENT = 0.2;
+import { POOR_AGREEMENT, isWrong } from "./applyResult";
+import { isStanding, type CalibrationReply, type CalibrationResult, type MeasuredAt, type Mechanism, type Mistake, type ParsedShot } from "./calibration";
 
 interface MistakeProps {
   suspicion: NonNullable<CalibrationReply["suspicion"]>;
@@ -13,6 +11,7 @@ interface MistakeProps {
 function describe(mistake: Mistake, mechanism: Mechanism, measuredAt: MeasuredAt | null): { title: string; fix: string } {
   switch (mistake) {
     case "HEIGHT":
+      if (measuredAt == null) return { title: "It looks like the distances on the floor and at the target's height are swapped.", fix: "Swap them" };
       return measuredAt === "FLOOR"
         ? { title: "It looks like you measured the landings at the target's height, not on the floor.", fix: "Change it to the target's height" }
         : { title: "It looks like you measured the landings on the floor, not at the target's height.", fix: "Change it to the floor" };
@@ -52,11 +51,6 @@ export function MistakeCard({ suspicion, mechanism, measuredAt, onUndo }: Mistak
 const list = (numbers: number[]) =>
   numbers.length === 1 ? `Shot ${numbers[0]} is` : `Shots ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]} are`;
 
-const isFitted = (d: Determination) => d.status === "FITTED" || d.status === "LOOSE";
-/** No real ball has the most lift the solver looks for, or next to no drag: something else is wrong that this makes up for. */
-const isStrange = ({ drag, lift }: CalibrationResult) =>
-  (isFitted(lift) && lift.high != null && lift.value >= 0.99 * lift.high) || (isFitted(drag) && drag.value < 0.02);
-
 interface ShotNotesProps {
   result: CalibrationResult;
   shots: ParsedShot[];
@@ -65,10 +59,12 @@ interface ShotNotesProps {
   /** Where too few of the landings were measured, in words. */
   missingHeight: string;
   hasSuspicion: boolean;
+  /** What to check first when the shots don't agree, if not the table. */
+  advice?: string;
 }
 
 /** Shots that were left out, or that don't agree. */
-export function ShotNotes({ result, shots, numbers, missingHeight, hasSuspicion }: ShotNotesProps) {
+export function ShotNotes({ result, shots, numbers, missingHeight, hasSuspicion, advice }: ShotNotesProps) {
   const leftOut = result.shots.flatMap((shot, i) => (shot.leftOut ? [i] : []));
   const off = leftOut.flatMap((i) => (result.shots[i].residual == null ? [] : [Math.abs(result.shots[i].residual!)]));
   const [least, most] = [Math.min(...off).toFixed(1), Math.max(...off).toFixed(1)];
@@ -78,14 +74,13 @@ export function ShotNotes({ result, shots, numbers, missingHeight, hasSuspicion 
   const { hoodOffset } = result;
   return (
     <>
-      {(result.rms > POOR_AGREEMENT || isStrange(result)) && (
+      {isWrong(result) && (
         <p className="calib-note-box">
           <b>{result.rms > POOR_AGREEMENT ? "The shots don't agree well." : "Something is probably wrong."}</b>{" "}
           {result.rms > POOR_AGREEMENT
-            ? `They are typically ${(result.rms * 100).toFixed(0)} cm off. Look for the red ones under “Model off”.`
+            ? `They are typically ${(result.rms * 100).toFixed(0)} cm off.${advice ? "" : " Look for the red ones under “Model off”."}`
             : "The shots only fit with a drag or lift that no real projectile has."}{" "}
-          Check where you measured the landings, the exit height{hoodOffset.status === "UNDETERMINED" ? ", the hood's angle" : ""} and
-          the + and − signs.
+          {advice ?? `Check where you measured the landings, the exit height${hoodOffset.status === "UNDETERMINED" ? ", the hood's angle" : ""} and the + and − signs.`}
         </p>
       )}
       {leftOut.length > 0 && (

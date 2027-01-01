@@ -8,6 +8,7 @@ import type { ExportMechanism } from "../surface/mechanismExport";
 import RecoveryCard from "./RecoveryCard";
 import ShotTable from "./ShotTable";
 import CalibrationResults from "./CalibrationResults";
+import CalibrationSteps from "./CalibrationSteps";
 import ErrorsCard from "./ErrorsCard";
 import { MistakeCard, ShotNotes } from "./Findings";
 import {
@@ -38,15 +39,25 @@ interface Props {
   /** The calibration the robot export uses now (null: not calibrated). */
   exportMechanism: ExportMechanism | null;
   onUseInExport: (mechanism: ExportMechanism) => void;
+  onOpenTab: (tab: "quick" | "surface") => void;
+  /** Where the settings are not already beside this tab. */
+  onOpenSettings?: () => void;
 }
+
+/** What the steps fit: all that the shots can tell. */
+const EVERYTHING = { fitDrag: true, fitLift: true, fitHood: true, fitWheelSpeed: true, leaveOut: true };
 
 const presetOf = (m: Mechanism) =>
   MECHANISM_PRESETS.find((p) => p.mechanism && p.mechanism.pitchAtZero === m.pitchAtZero && p.mechanism.pitchPerHoodDegree === m.pitchPerHoodDegree)?.id ?? "custom";
 
 export default function CalibrationView({
-  isConnected, isCalculating, reply, sendMessage, sharedConfig, updateConfig, exportMechanism, onUseInExport,
+  isConnected, isCalculating, reply, sendMessage, sharedConfig, updateConfig, exportMechanism, onUseInExport, onOpenTab, onOpenSettings,
 }: Props) {
-  const [rows, setRows] = usePersistedState<ShotRow[]>("calibration_shots", []);
+  const [allRows, setRows] = usePersistedState<ShotRow[]>("calibration_shots", []);
+  // Someone who already has shots in the table knows their way
+  const [mode, setMode] = usePersistedState<"steps" | "details">("calibration_mode", allRows.some((r) => r.step == null) ? "details" : "steps");
+  const isSteps = mode === "steps";
+  const rows = useMemo(() => (isSteps ? allRows.filter((r) => r.step != null) : allRows), [allRows, isSteps]);
   const [mechanism, setMechanism] = usePersistedState<Mechanism>("calibration_mechanism", { pitchAtZero: 0, pitchPerHoodDegree: 1 });
   // Nothing is chosen at first: with the wrong height the shots look fine and the robot misses all of them
   const [measuredAt, setMeasuredAt] = usePersistedState<MeasuredAt | null>("calibration_landedAt", null);
@@ -92,11 +103,7 @@ export default function CalibrationView({
           floorHeight,
           targetHeight,
           shots,
-          fitDrag,
-          fitLift,
-          fitHood,
-          fitWheelSpeed,
-          leaveOut,
+          ...(isSteps ? EVERYTHING : { fitDrag, fitLift, fitHood, fitWheelSpeed, leaveOut }),
         },
       },
       true,
@@ -106,11 +113,14 @@ export default function CalibrationView({
     if (isConnected && !isCalculating && !problem) calibrate(shots, mechanism);
   };
 
+  /** The rows of this view: what the table has besides them stays. */
+  const setStepRows = (changed: ShotRow[]) => setRows(isSteps ? [...changed, ...allRows.filter((r) => r.step == null)] : changed);
+
   const suspicion = resultMatches ? reply?.suspicion : null;
   const undoMistake = () => {
     if (!suspicion || !isConnected) return;
     const fixed: Entered = undo(suspicion.mistake, { rows, mechanism, measuredAt });
-    setRows(fixed.rows);
+    setStepRows(fixed.rows);
     setMechanism(fixed.mechanism);
     setMeasuredAt(fixed.measuredAt);
     const parsed = parseShots(fixed.rows, fixed.measuredAt, { TARGET: targetHeight, FLOOR: floorHeight });
@@ -124,9 +134,47 @@ export default function CalibrationView({
     setMeasuredAt("TARGET");
   };
 
+  const modes = (
+    <div className="segmented calib-modes" role="radiogroup" aria-label="How to calibrate">
+      <button className="segment" role="radio" aria-checked={isSteps} onClick={() => setMode("steps")}>Step by step</button>
+      <button className="segment" role="radio" aria-checked={!isSteps} onClick={() => setMode("details")}>All details</button>
+    </div>
+  );
+
+  if (isSteps) {
+    return (
+      <div className="calib-steps-view">
+        {modes}
+        <CalibrationSteps
+          rows={rows}
+          setRows={setStepRows}
+          mechanism={mechanism}
+          setMechanism={setMechanism}
+          sharedConfig={sharedConfig}
+          updateConfig={updateConfig}
+          isConnected={isConnected}
+          isCalculating={isCalculating}
+          result={resultMatches ? result : null}
+          shots={shots}
+          rowIds={rowIds}
+          suspicion={suspicion ?? null}
+          error={reply?.error ?? null}
+          onUndoMistake={undoMistake}
+          onCalibrate={run}
+          resultRef={resultRef}
+          exportMechanism={exportMechanism}
+          onUseInExport={onUseInExport}
+          onOpenTab={onOpenTab}
+          onOpenSettings={onOpenSettings}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="sweep-view calibration-view">
       <div className="charts-area">
+        {modes}
         <div className="charts-header">
           <div className="view-heading">
             <h2 className="view-title">Calibration</h2>
@@ -145,7 +193,7 @@ export default function CalibrationView({
           </button>
         </div>
 
-        <Section id="calibration_guide" title="How to calibrate" summary="what to shoot and what to write down" defaultOpen>
+        <Section id="calibration_guide" title="How to calibrate" summary="every step" defaultOpen={false}>
           <ol className="calib-guide">
             <li>
               <b>Measure what needs no tuning</b> and set it in Settings: projectile mass and size, shooter exit

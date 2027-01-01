@@ -422,6 +422,8 @@ export default function App() {
                 updateConfig={updateConfig}
                 exportMechanism={exportMechanism}
                 onUseInExport={applyCalibration}
+                onOpenTab={setActiveTab}
+                onOpenSettings={isNarrow ? () => setDrawerOpen(true) : undefined}
               />
             )}
             {activeTab === "compare" && (
