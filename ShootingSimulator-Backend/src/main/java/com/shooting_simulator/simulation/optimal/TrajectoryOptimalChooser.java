@@ -31,7 +31,8 @@ import java.util.TreeMap;
  * distance to the next.
  * <p>
  * Those are the expected mechanism errors, and the balls are fired as fast as the shooter fires
- * ({@link HitChance#missChanceInBurst}), so no pitch has a better chance to score. Which way that moves the shot depends
+ * ({@link HitChance#missChanceInMatch}), so no pitch has a better chance to score. For a part of the match the battery is
+ * weak, which keeps the shot away from speeds the wheel can only just reach with a full one. Which way that moves the shot depends
  * on the flywheel. Strong motors bring back the same share of the speed after any shot, and a higher arc forgives the
  * rest better. Motors that are already doing all they can need a flatter shot, whose slower balls take less from them.
  * <p>
@@ -193,7 +194,7 @@ public class TrajectoryOptimalChooser extends Chooser {
     protected double getCostAtAngle(double angle, boolean isFlat) {
         Trajectory shot = bestShotAt(angle, isFlat);
         return shot == null ? MISS_TARGET_COST
-                : getCost(shot, chance(isFlat).missChanceInBurst(angle, shot.getInitialShootingVelocity().getNorm()));
+                : getCost(shot, chance(isFlat).missChanceInMatch(angle, shot.getInitialShootingVelocity().getNorm()));
     }
 
     private double getCost(Trajectory shot, double missChance) {
@@ -235,7 +236,7 @@ public class TrajectoryOptimalChooser extends Chooser {
         TreeMap<Double, PitchScore> scores = new TreeMap<>();
         forEverySweepShot((angle, shot) -> {
             double speed = shot.getInitialShootingVelocity().getNorm();
-            double missChance = chance(shot.isFlat()).missChanceInBurst(angle, speed);
+            double missChance = chance(shot.isFlat()).missChanceInMatch(angle, speed);
             // A pitch can score both on the way up and on the way down: keep the better one
             scores.merge(angle, new PitchScore(angle, speed, errorRoom(shot), getCost(shot, missChance)),
                     (a, b) -> a.cost() <= b.cost() ? a : b);

@@ -159,7 +159,7 @@ export default function CalibrationView({
 
         <ShotTable rows={rows} setRows={setRows} onLoadExample={loadExample} resultOfRow={resultOfRow} />
 
-        <RecoveryCard rows={rows} rapidFire={sharedConfig.rapidFire} onUse={(rapidFire) => updateConfig("rapidFire", rapidFire)} />
+        <RecoveryCard rows={rows} rapidFire={sharedConfig.rapidFire} ballMass={sharedConfig.aerodynamics.mass} onUse={(rapidFire) => updateConfig("rapidFire", rapidFire)} />
 
         <div className="result-block" ref={resultRef}>
           {withoutLanding > 0 && (

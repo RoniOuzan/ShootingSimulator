@@ -1,4 +1,4 @@
-import { MOTORS, dropPerBall, inertiaOf, wheelWeight, type Flywheel, type RapidFire } from "../rapidFire";
+import { MOTORS, dropPerBall, inertiaOf, wheelWeight, withDrop, type Flywheel, type RapidFire } from "../rapidFire";
 import ControlSlider from "./ControlSlider";
 
 interface Props {
@@ -37,6 +37,11 @@ export function FlywheelFields({ rapidFire, onChange, ballMass, isCalibrated, re
         hint={recoveryHint}
         onChange={(milliseconds) => setWheel({ recovery: milliseconds / 1000 })}
       />
+      <ControlSlider
+        label="Speed one ball takes" value={dropPerBall(flywheel, ballMass) * 100} min={0.5} max={30} step={0.1} precision={1} unit="%"
+        hint={flywheel.loss === 1 ? "Calculated from the ball's momentum. The robot can measure what it really is: see the Calibration tab." : `From its momentum alone it would be ${(dropPerBall({ ...flywheel, loss: 1 }, ballMass) * 100).toFixed(1)}%.`}
+        onChange={(percent) => onChange({ ...rapidFire, flywheel: withDrop(flywheel, percent / 100, ballMass) })}
+      />
       <label className="motor-field">
         Motor
         <select value={flywheel.motor} onChange={(e) => setWheel({ motor: e.target.value as Flywheel["motor"] })}>
@@ -59,7 +64,7 @@ export function FlywheelFields({ rapidFire, onChange, ballMass, isCalibrated, re
       />
       <ControlSlider
         label="Weight that spins" value={wheelWeight(flywheel)} min={0.5} max={10} step={0.1} precision={1} unit="kg"
-        hint={`The wheels and all else on their axle. A guess is fine. Every ball takes ${(dropPerBall(flywheel, ballMass) * 100).toFixed(0)}% of its speed.`}
+        hint="The wheels and all else on their axle. A guess is fine. The heavier, the less speed one ball takes."
         onChange={(weight) => setWheel({ inertia: inertiaOf(weight, flywheel.wheelRadius) })}
       />
       <ControlSlider label="Supply limit" value={flywheel.supplyLimit} min={10} max={120} step={5} unit="A" onChange={(supplyLimit) => setWheel({ supplyLimit })} />

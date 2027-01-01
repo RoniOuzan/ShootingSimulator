@@ -13,7 +13,11 @@ public final class BurstSpeeds {
     /** After the first few the wheel is as slow as it gets, so a longer burst hardly changes the best shot. */
     private static final int BALLS = 25;
 
-    private static volatile BurstSpeeds newest;
+    /** A comparison solves several shooters at once. More than these are never in use at the same time. */
+    private static final int MOST_KEPT = 64;
+    private static final Map<Asked, BurstSpeeds> KNOWN = new ConcurrentHashMap<>();
+
+    private record Asked(Burst burst, double ballMass) {}
 
     private final Burst burst;
     private final double ballMass;
@@ -26,13 +30,14 @@ public final class BurstSpeeds {
         this.fastest = RapidFire.fastest(burst.flywheel());
     }
 
-    /** The one of last time, if that was for the same burst. */
+    /** The one of last time, if there was one for the same burst. */
     public static BurstSpeeds of(Burst burst, double ballMass) {
-        BurstSpeeds known = newest;
-        if (known == null || known.ballMass != ballMass || !known.burst.equals(burst)) {
-            known = new BurstSpeeds(burst, ballMass);
-            newest = known;
-        }
+        Asked asked = new Asked(burst, ballMass);
+        BurstSpeeds known = KNOWN.get(asked);
+        if (known != null) return known;
+        if (KNOWN.size() >= MOST_KEPT) KNOWN.clear();
+        known = new BurstSpeeds(burst, ballMass);
+        KNOWN.put(asked, known);
         return known;
     }
 

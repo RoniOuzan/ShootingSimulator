@@ -91,6 +91,35 @@ class ComparePacketTest {
     }
 
     @Test
+    void aShooterCanBeTriedAtFewerDistances() {
+        JsonArray some = reply("compare", "{" + FIELD + "\"sweepBounds\": { \"minDist\": 1.5, \"maxDist\": 7.5, \"distStep\": 1.5 }, \"shooters\": [{ \"every\": 3, "
+                + USUAL + "}, { \"every\": 2, " + USUAL + "}] }").getAsJsonArray("shooters");
+        assertEquals(List.of(lines.get(0).get(0), lines.get(0).get(3)), some.get(0).getAsJsonArray().asList());
+        assertEquals(List.of(lines.get(0).get(0), lines.get(0).get(2), lines.get(0).get(4)), some.get(1).getAsJsonArray().asList());
+    }
+
+    /** Geared so strong that the wheel is only just fast enough: fine, until the battery is weak. */
+    @Test
+    void aWeakBatteryShowsAWheelThatIsGearedTooSlow() {
+        String strong = USUAL.replace("\"gearRatio\": 1.22", "\"gearRatio\": 1.6");
+        JsonArray shooters = reply("compare", "{" + FIELD + "\"sweepBounds\": { \"minDist\": 2, \"maxDist\": 7, \"distStep\": 5 }, \"shooters\": [{"
+                + USUAL + "}, {" + strong + "}] }").getAsJsonArray("shooters");
+        JsonObject usualFar = shooters.get(0).getAsJsonArray().get(1).getAsJsonObject(), strongFar = shooters.get(1).getAsJsonArray().get(1).getAsJsonObject();
+        JsonObject strongNear = shooters.get(1).getAsJsonArray().get(0).getAsJsonObject();
+        assertTrue(strongFar.get("hitChance").getAsDouble() > 0.8, "good with a full battery");
+        assertTrue(strongFar.get("weakChance").getAsDouble() < strongFar.get("hitChance").getAsDouble() - 0.3, "far shots need more speed than it has left");
+        assertTrue(strongNear.get("weakChance").getAsDouble() > 0.98, "near ones don't");
+        assertTrue(usualFar.get("weakChance").getAsDouble() > usualFar.get("hitChance").getAsDouble() - 0.1, "the usual gears are fine");
+        assertTrue(usualFar.get("weakChance").getAsDouble() <= usualFar.get("hitChance").getAsDouble() + 1e-9);
+    }
+
+    @Test
+    void aFasterShotNeedsLongerToSpinUp() {
+        double near = lines.get(0).get(0).getAsJsonObject().get("spinUp").getAsDouble(), far = lines.get(0).get(3).getAsJsonObject().get("spinUp").getAsDouble();
+        assertTrue(near > 0.1 && far > near && far < 2, near + " s and " + far + " s");
+    }
+
+    @Test
     void showsWhatIsWorseAboutAShooter() {
         assertTrue(chance(1, 0) < chance(0, 0) || chance(1, 4) < chance(0, 4), "one angle is not the best one everywhere");
         for (int k = 0; k < 5; k++) {

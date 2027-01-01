@@ -13,6 +13,10 @@ package com.shooting_simulator.simulation.rapidfire;
  *                    robot can measure it, and it is all there is to know about the controller: it pushes harder the
  *                    more speed is missing, so the wheel comes back quickly at first and eases in at the end.
  * @param efficiency  the ball's exit speed for every m/s of the wheel's surface
+ * @param loss        how much of its speed a ball takes from the wheel, for what its momentum alone would take. More than
+ *                    1: squeezing the ball costs energy too. Less: a hood or another roller helps to push it. The robot can
+ *                    measure it. 0 means not known, and counts as 1
+ * @param battery     volts. 0 means {@link #BATTERY}
  */
 public record Flywheel(
         Motor motor,
@@ -23,17 +27,36 @@ public record Flywheel(
         double supplyLimit,
         double statorLimit,
         double recovery,
-        double efficiency
+        double efficiency,
+        double loss,
+        double battery
 ) {
     /** Volts. Not the 12 of a data sheet: while everything on the robot runs, the battery gives less. */
     static final double BATTERY = 10.5;
+    /** Late in a match, or while the robot drives hard. */
+    public static final double WEAK_BATTERY = 9;
 
     /** The share of the lost speed that is not back yet after {@link #recovery}. */
     static final double STILL_MISSING = 0.1;
 
+    public Flywheel {
+        if (loss <= 0) loss = 1;
+        if (battery <= 0) battery = BATTERY;
+    }
+
+    public Flywheel(Motor motor, int motors, double gearRatio, double wheelRadius, double inertia,
+                    double supplyLimit, double statorLimit, double recovery, double efficiency) {
+        this(motor, motors, gearRatio, wheelRadius, inertia, supplyLimit, statorLimit, recovery, efficiency, 1, BATTERY);
+    }
+
+    public Flywheel withBattery(double volts) {
+        return new Flywheel(this.motor, this.motors, this.gearRatio, this.wheelRadius, this.inertia,
+                this.supplyLimit, this.statorLimit, this.recovery, this.efficiency, this.loss, volts);
+    }
+
     /** The surface speed at which the motors have nothing left to push with. */
     public double topSpeed() {
-        double motorSpeed = (BATTERY - this.motor.resistance * this.motor.freeCurrent) / this.motor.voltsPerSpeed;
+        double motorSpeed = (this.battery - this.motor.resistance * this.motor.freeCurrent) / this.motor.voltsPerSpeed;
         return motorSpeed / this.gearRatio * this.wheelRadius;
     }
 
@@ -53,18 +76,18 @@ public record Flywheel(
     double current(double surfaceSpeed) {
         double made = surfaceSpeed / this.wheelRadius * this.gearRatio * this.motor.voltsPerSpeed;
         double resistance = this.motor.resistance;
-        double byVoltage = (BATTERY - made) / resistance;
+        double byVoltage = (this.battery - made) / resistance;
         // The power taken from the battery is (current * resistance + made) * current
-        double bySupply = (Math.sqrt(made * made + 4 * resistance * BATTERY * this.supplyLimit) - made) / (2 * resistance);
+        double bySupply = (Math.sqrt(made * made + 4 * resistance * this.battery * this.supplyLimit) - made) / (2 * resistance);
         return Math.min(byVoltage, Math.min(this.statorLimit, bySupply));
     }
 
     /**
      * How much slower one ball leaves the wheel. All of the ball's momentum comes from the wheel, which is as if a
-     * weight of inertia / radius² on its surface gave it away. The motors are too slow to help while the ball is in.
+     * weight of inertia / radius² on its surface gave it away. {@link #loss} is how much more or less it really is.
      */
     public double drop(double surfaceSpeed, double ballMass) {
         double exitSpeed = surfaceSpeed * this.efficiency;
-        return Math.min(surfaceSpeed, ballMass * exitSpeed * this.wheelRadius * this.wheelRadius / this.inertia);
+        return Math.min(surfaceSpeed, this.loss * ballMass * exitSpeed * this.wheelRadius * this.wheelRadius / this.inertia);
     }
 }

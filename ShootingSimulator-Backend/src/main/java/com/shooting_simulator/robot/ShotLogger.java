@@ -34,8 +34,9 @@ import java.util.function.DoubleSupplier;
  * {@link #updateWithSensor} instead: it can't be fooled. Both print the shot to the console and return it, so it can
  * also be put on a dashboard.
  *
- * <p>The recovery time is from when the ball starts to slow the wheel down until 90% of the lost speed is back. Only a
- * ball fired on its own has one: a ball that comes sooner spoils it. One can be 25 ms off, so fire 10 or more. SPARK motor controllers smooth the speed they
+ * <p>The recovery time is from when the ball starts to slow the wheel down until 90% of the lost speed is back. The lost
+ * speed is how much of the wheel's speed the ball took. Only a ball fired on its own has them: a ball that comes sooner
+ * spoils them. One can be 25 ms and a third of the lost speed off, so fire 10 or more. SPARK motor controllers smooth the speed they
  * measure so much that it looks slower than it is, so there shorten the encoder's velocity measurement period and depth.
  *
  * <p>Every run of the robot code that shoots makes one file, shots-(date).csv, in the folder it is given. Copy it to
@@ -51,16 +52,19 @@ public final class ShotLogger {
     private static final double MIN_WHEEL_SPEED = 2;    // m/s: below this the shooter is off
     private static final double STILL_MISSING = 0.1;    // the wheel has recovered when this much of the lost speed is left
     private static final double LONGEST_RECOVERY = 1;   // seconds
+    // Seconds of the recovery that are not the motors': the ball is on the wheel, and the robot sees the lowest speed late
+    private static final double PUSHED = 0.02;
 
     /** One shot. The wheel speed is from just before the ball slowed the wheel down, the rest from when it did. */
     public record Shot(int number, String time, double distance, double radialVelocity, double hoodDegrees, double wheelSurfaceSpeed) {
 
-        private static final String COLUMNS = "shot,time,distance_m,radial_velocity_mps,hood_deg,wheel_speed_mps,recovery_ms,miss_cm";
+        private static final String COLUMNS = "shot,time,distance_m,radial_velocity_mps,hood_deg,wheel_speed_mps,recovery_ms,speed_lost_percent,miss_cm";
 
         /** Ends with an empty column: how far past (+) or short (-) of the target it landed, to be filled in. */
-        private String toCsv(double recoverySeconds) {
+        private String toCsv(double recoverySeconds, double speedLost) {
             String recovery = Double.isNaN(recoverySeconds) ? "" : String.format(Locale.US, "%.0f", recoverySeconds * 1000);
-            return String.format(Locale.US, "%d,%s,%.2f,%.2f,%.2f,%.2f,%s,", number, time, distance, radialVelocity, hoodDegrees, wheelSurfaceSpeed, recovery);
+            String lost = Double.isNaN(speedLost) ? "" : String.format(Locale.US, "%.1f", speedLost * 100);
+            return String.format(Locale.US, "%d,%s,%.2f,%.2f,%.2f,%.2f,%s,%s,", number, time, distance, radialVelocity, hoodDegrees, wheelSurfaceSpeed, recovery, lost);
         }
 
         @Override
@@ -104,6 +108,7 @@ public final class ShotLogger {
     private double leadBefore;
     private final List<Sample> sinceShot = new ArrayList<>(); // from just before the wheel slowed down
     private double lastRecovery = Double.NaN;
+    private double lastSpeedLost = Double.NaN;
 
     public ShotLogger(File folder) {
         this(folder, DEFAULT_MIN_DROP);
@@ -132,6 +137,11 @@ public final class ShotLogger {
         return this.lastRecovery;
     }
 
+    /** The share of the wheel's speed that the last ball took that was fired on its own (0.07 = 7%). NaN if there was none yet. */
+    public double getLastSpeedLost() {
+        return this.lastSpeedLost;
+    }
+
     /**
      * Call every loop. Notices a shot by the wheel slowing down.
      *
@@ -149,7 +159,7 @@ public final class ShotLogger {
         Sample now = sample(shooterPosition, shooterVelocity, target, hoodDegrees, wheelSurfaceSpeed, wheelSetpoint);
 
         if (wheelSetpoint < MIN_WHEEL_SPEED || wheelSurfaceSpeed < MIN_WHEEL_SPEED) {
-            finishShot(Double.NaN);
+            finishShot();
             this.recent.clear();
             this.isDropping = false;
             return null;
@@ -200,7 +210,7 @@ public final class ShotLogger {
 
     /** Waits until every shot is in the file. Not needed on the robot, where a shot is written within a second. */
     public void close() {
-        finishShot(Double.NaN);
+        finishShot();
         this.writer.shutdown();
         try {
             this.writer.awaitTermination(5, TimeUnit.SECONDS);
@@ -266,7 +276,7 @@ public final class ShotLogger {
         System.out.println(shot);
 
         this.wasBack = this.recovering == null;
-        finishShot(Double.NaN); // the one before, if the wheel wasn't back yet
+        finishShot(); // the one before, if the wheel wasn't back yet
         this.recovering = shot;
         this.leadBefore = lead;
         this.sinceShot.addAll(this.recent.subList(last, this.recent.size()));
@@ -301,31 +311,56 @@ public final class ShotLogger {
             double afterTime = (now.time() + this.sinceShot.get(end - 1).time()) / 2;
             double beforeTime = (this.sinceShot.get(end - 1).time() + this.sinceShot.get(end - 2).time()) / 2;
             double share = before <= left ? 0 : (before - left) / (before - after);
-            finishShot(beforeTime + (afterTime - beforeTime) * share - from);
+            double recovery = beforeTime + (afterTime - beforeTime) * share - from;
+            finishShot(recovery, speedLost(recovery));
         } else if (now.time() - this.sinceShot.get(0).time() > LONGEST_RECOVERY) {
-            finishShot(Double.NaN);
+            finishShot();
         }
     }
 
+    /**
+     * The share of its speed the wheel lost to the ball. The lowest speed is over before the robot looks again, and by then
+     * the motors have already helped. But the missing speed, added up over time, is the same whenever the robot looks: the
+     * lost speed times how long the motors need for it.
+     */
+    private double speedLost(double recovery) {
+        int end = this.sinceShot.size() - 1;
+        double motors = (recovery - PUSHED) / Math.log(1 / STILL_MISSING); // the seconds they need to bring back 63%
+        if (motors <= 0) return Double.NaN;
+        double sum = (missing(end) + missing(end - 1)) / 2 * motors; // what is still to come
+        for (int i = 1; i <= end; i++) {
+            sum += (missing(i) + missing(i - 1)) / 2 * (this.sinceShot.get(i).time() - this.sinceShot.get(i - 1).time());
+        }
+        return sum / motors / this.recovering.wheelSurfaceSpeed();
+    }
+
+    /** Writes the last shot without a recovery: it was not seen. */
+    private void finishShot() {
+        finishShot(Double.NaN, Double.NaN);
+    }
+
     /** Writes the last shot, now that its recovery is known, or never will be (NaN). */
-    private void finishShot(double measured) {
+    private void finishShot(double measured, double measuredLost) {
         if (this.recovering == null) return;
         Shot shot = this.recovering;
         double recovery = this.wasBack ? measured : Double.NaN;
+        double speedLost = this.wasBack ? measuredLost : Double.NaN;
         this.recovering = null;
         this.sinceShot.clear();
         if (!Double.isNaN(recovery)) {
             this.lastRecovery = recovery;
-            System.out.println(String.format(Locale.US, "Shot %d: the wheel was back after %.0f ms", shot.number(), recovery * 1000));
+            this.lastSpeedLost = speedLost;
+            System.out.println(String.format(Locale.US, "Shot %d: the ball took %.1f%% of the wheel's speed, which was back after %.0f ms",
+                    shot.number(), speedLost * 100, recovery * 1000));
         }
-        this.writer.execute(() -> write(shot, recovery));
+        this.writer.execute(() -> write(shot, recovery, speedLost));
     }
 
     // =========================================================================
     // THE FILE
     // =========================================================================
 
-    private void write(Shot shot, double recovery) {
+    private void write(Shot shot, double recovery, double speedLost) {
         try {
             if (this.file == null) {
                 // Named at the first shot, not at startup: the robot only knows the time once it is connected
@@ -334,7 +369,7 @@ public final class ShotLogger {
                 Files.writeString(created.toPath(), Shot.COLUMNS + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                 this.file = created;
             }
-            Files.writeString(this.file.toPath(), shot.toCsv(recovery) + "\n", StandardOpenOption.APPEND);
+            Files.writeString(this.file.toPath(), shot.toCsv(recovery, speedLost) + "\n", StandardOpenOption.APPEND);
         } catch (IOException e) {
             // Never stop the robot over a log
             System.err.println("ShotLogger could not save shot " + shot.number() + ": " + e);

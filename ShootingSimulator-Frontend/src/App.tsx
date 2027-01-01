@@ -39,7 +39,7 @@ const TABS: Tab<TabId>[] = [
   { id: "sweep", label: "Distance sweep", short: "Sweep", about: "The best shot at every distance", icon: SweepIcon },
   { id: "surface", label: "Surface map", short: "Surface", about: "Every distance and speed, as robot code", icon: SurfaceIcon },
   { id: "calibration", label: "Calibration", short: "Calibrate", about: "Match the app to your real shots", icon: CalibrationIcon },
-  { id: "compare", label: "Compare", short: "Compare", about: "Which shooter scores the most", icon: CompareIcon },
+  { id: "compare", label: "Compare", short: "Compare", about: "Which shooter is best, and what would help", icon: CompareIcon },
 ];
 
 export default function App() {
@@ -91,6 +91,7 @@ export default function App() {
   const [calibrationReply, setCalibrationReply] = useState<CalibrationReply | null>(null);
   const [shotTestResults, setShotTestResults] = useState<ShotTestResults | null>(null);
   const [compareResults, setCompareResults] = useState<CompareResults | null>(null);
+  const [adviceResults, setAdviceResults] = useState<CompareResults | null>(null);
   const [optimalResults, setOptimalResults] = useState<OptimalResults>({
     trajectories: [],
     bestTrajectory: null,
@@ -154,7 +155,8 @@ export default function App() {
     } else if (message.type === "calibrationResults") {
       setCalibrationReply(message.data || null);
     } else if (message.type === "compareResults") {
-      setCompareResults(message.data);
+      const isAdvice = "adviceFor" in JSON.parse(message.data.settings);
+      (isAdvice ? setAdviceResults : setCompareResults)(message.data);
     }
   }, []);
 
@@ -199,6 +201,15 @@ export default function App() {
     },
     [setSharedConfig],
   );
+
+  // Another efficiency changes what a ball's momentum alone would take from the wheel, but not what the robot measured
+  const applyCalibration = useCallback((mechanism: ExportMechanism) => {
+    const { flywheel } = sharedConfig.rapidFire;
+    if (flywheel.loss !== 1) {
+      updateConfig("rapidFire", { flywheel: { ...flywheel, loss: (flywheel.loss * flywheel.efficiency) / averageEfficiency(mechanism) } });
+    }
+    setExportMechanism(mechanism);
+  }, [sharedConfig, updateConfig, setExportMechanism]);
 
   // Sliding underline under the active tab
   const navRef = useRef<HTMLDivElement>(null);
@@ -410,7 +421,7 @@ export default function App() {
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}
                 exportMechanism={exportMechanism}
-                onUseInExport={setExportMechanism}
+                onUseInExport={applyCalibration}
               />
             )}
             {activeTab === "compare" && (
@@ -420,6 +431,7 @@ export default function App() {
                 calcProgress={calcProgress}
                 eta={eta}
                 results={compareResults}
+                adviceResults={adviceResults}
                 sendMessage={sendMessage}
                 sharedConfig={sharedConfig}
                 updateConfig={updateConfig}
